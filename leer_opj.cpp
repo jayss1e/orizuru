@@ -82,7 +82,9 @@ int main(int argc, char** argv) {
 	for (size_t m = 0; m < o.matrixCount(); m++)
 		for (auto& h : o.matrix(m).sheets) {
 			cout << (p ? "" : ",") << "{\"nombre\":" << txt(o.matrix(m).name) << ",\"hoja\":" << txt(h.name)
-			     << ",\"filas\":" << h.rowCount << ",\"cols\":" << h.columnCount << ",\"datos\":[";
+			     << ",\"filas\":" << h.rowCount << ",\"cols\":" << h.columnCount;
+			if (h.coordinates.size() == 4) cout << ",\"rango\":{\"y2\":" << num(h.coordinates[0]) << ",\"x2\":" << num(h.coordinates[1]) << ",\"y1\":" << num(h.coordinates[2]) << ",\"x1\":" << num(h.coordinates[3]) << "}";
+			cout << ",\"datos\":[";
 			p = false;
 			for (size_t i = 0; i < h.data.size(); i++) cout << (i ? "," : "") << num(h.data[i]);
 			cout << "]}";
@@ -115,7 +117,16 @@ int main(int argc, char** argv) {
 				     << ",\"estilo\":" << (int)C.lineStyle << ",\"grosor\":" << num(C.lineWidth) << ",\"color\":" << color(C.lineColor)
 				     << ",\"color_simbolo\":" << color(C.symbolColor) << ",\"relleno\":" << color(C.fillAreaColor) << ",\"area\":" << (C.fillArea ? "true" : "false")
 				     << ",\"tipo_area\":" << (int)C.fillAreaType << ",\"borde\":" << color(C.fillAreaPatternBorderColor) << ",\"grosor_borde\":" << num(C.fillAreaPatternBorderWidth)
-				     << ",\"interior\":" << (int)C.symbolInterior << ",\"simbolo\":" << (int)C.symbolShape << ",\"tam\":" << num(C.symbolSize) << "}";
+				     << ",\"interior\":" << (int)C.symbolInterior << ",\"simbolo\":" << (int)C.symbolShape << ",\"tam\":" << num(C.symbolSize);
+				if (C.type == Origin::GraphCurve::Contour || C.type == Origin::GraphCurve::XYZContour) {
+					cout << ",\"z\":" << txt(C.zColumnName) << ",\"niveles\":[";
+					auto& v = C.colorMap.levels;
+					for (size_t i = 0; i < v.size(); i++)
+						cout << (i ? "," : "") << "[" << num(v[i].first) << "," << color(v[i].second.fillColor) << "," << (v[i].second.lineVisible ? "true" : "false")
+						     << "," << (v[i].second.labelVisible ? "true" : "false") << "," << color(v[i].second.lineColor) << "," << num(v[i].second.lineWidth) << "]";
+					cout << "]";
+				}
+				cout << "}";
 			}
 			cout << "]}";
 		}

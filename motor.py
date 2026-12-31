@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Convierte proyectos de Origin (.opj y .opju) a Excel, CSV, JSON y gráficas en PDF, PNG, SVG o PGFPlots."""
-import argparse, csv, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import argparse, bisect, csv, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice, zip_longest
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 import leer_opju
+import mapa
 
 VERSION = "0.1.0"
 AQUI = Path(__file__).resolve().parent
@@ -65,6 +66,7 @@ def cierre(s, i):
 
 def texto(s, tex=False, griega=False):
     out, i = [], 0
+    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", s).replace("\x7f", "□")  # en la fuente Symbol es el cuadrado de Ω/□
     while i < len(s):
         m = re.match(r"\\\(([ax]?)([0-9A-Fa-f]+)\)", s[i:])
         if m and (m[1] == "x" or m[2].isdigit()):
@@ -149,9 +151,29 @@ def leer(ruta, codificacion):
             return {k: arreglar(x) for k, x in v.items()}
         return v
     try:
-        return json.loads(r.stdout.decode("utf-8"))  # lo normal, y evita recorrer todos los datos
+        return con_mapas(json.loads(r.stdout.decode("utf-8")))  # lo normal, y evita recorrer todos los datos
     except UnicodeDecodeError:
-        return arreglar(json.loads(r.stdout.decode("utf-8", "surrogateescape")))
+        return con_mapas(arreglar(json.loads(r.stdout.decode("utf-8", "surrogateescape"))))
+
+
+def con_mapas(d):
+    """Pone en las curvas de un .opj que son mapas sus niveles y sus datos, como los da leer_opju."""
+    columnas = {(b["nombre"] if i == 1 else f"{b['nombre']}@{i}", c["nombre"]): c["datos"] for b in d["libros"] for i, h in enumerate(b["hojas"], 1) for c in h["columnas"]}
+    planas = {}
+    for m in d["matrices"]:
+        planas.setdefault(m["nombre"], m)
+    for cu in (cu for g in d["graficas"] for p in g["capas"] for cu in p["curvas"]):
+        n, z = cu.pop("niveles", None), cu.pop("z", "")
+        if not n or len(n) < 3 or any(q[0] is None for q in n):
+            continue
+        libro, datos = re.sub(r"^[A-Z]_", "", cu["datos"]), None
+        if m := planas.get(libro):
+            datos = leer_opju.de_matriz(m)
+        elif all(t := [columnas.get((libro, c)) for c in (cu["x"], cu["y"], z)]):
+            datos = {"puntos": [q for q in zip(*t) if all(map(es_num, q))]}
+        cu["mapa"] = {"niveles": [q[0] for q in n[1:]], "colores": [q[1] for q in n[1:]], "abajo": n[0][1], "hueco": {"tipo": 0, "regular": 0},
+                      "lineas": [q[2] for q in n[1:]], "rotulos": [q[3] for q in n[1:]], "color_linea": n[1][4], "grosor": n[1][5], "datos": datos}
+    return d
 
 
 def preparar(col):
@@ -309,7 +331,7 @@ def escribir_xlsx(ruta, hojas):
         z.writestr("_rels/.rels", X + f'<Relationships xmlns="{PK}/relationships"><Relationship Id="rId1" Type="{R}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         z.writestr("xl/workbook.xml", X + f'<workbook xmlns="{M}" xmlns:r="{R}"><sheets>' + "".join(f'<sheet name="{escape(n, {chr(34): "&quot;"})}" sheetId="{i+1}" r:id="rId{i+1}"/>' for i, n in enumerate(nombres)) + "</sheets></workbook>")
         z.writestr("xl/_rels/workbook.xml.rels", X + f'<Relationships xmlns="{PK}/relationships">' + "".join(f'<Relationship Id="rId{i+1}" Type="{R}/worksheet" Target="worksheets/sheet{i+1}.xml"/>' for i in range(len(hojas))) + f'<Relationship Id="rId{len(hojas)+1}" Type="{R}/styles" Target="styles.xml"/></Relationships>')
-        z.writestr("xl/styles.xml", X + f'<styleSheet xmlns="{M}"><numFmts count="4"><numFmt numFmtId="164" formatCode="yyyy\-mm\-dd"/><numFmt numFmtId="165" formatCode="yyyy\-mm\-dd\ hh:mm:ss"/><numFmt numFmtId="166" formatCode="[h]:mm:ss"/><numFmt numFmtId="167" formatCode="[h]:mm:ss.000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf fontId="0"/><xf fontId="1" applyFont="1"/>' + "".join(f'<xf numFmtId="{n}" fontId="0" applyNumberFormat="1"/>' for n in (164, 165, 166, 167)) + f'</cellXfs></styleSheet>')
+        z.writestr("xl/styles.xml", X + rf'<styleSheet xmlns="{M}"><numFmts count="4"><numFmt numFmtId="164" formatCode="yyyy\-mm\-dd"/><numFmt numFmtId="165" formatCode="yyyy\-mm\-dd\ hh:mm:ss"/><numFmt numFmtId="166" formatCode="[h]:mm:ss"/><numFmt numFmtId="167" formatCode="[h]:mm:ss.000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf fontId="0"/><xf fontId="1" applyFont="1"/>' + "".join(f'<xf numFmtId="{n}" fontId="0" applyNumberFormat="1"/>' for n in (164, 165, 166, 167)) + f'</cellXfs></styleSheet>')
         for i, (_, enc, cols) in enumerate(hojas):
             h, letras = len(enc), [letra(c) for c in range(len(cols))]
             fijo = f'<sheetViews><sheetView workbookViewId="0"><pane ySplit="{h}" topLeftCell="A{h+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="{max(len(cols), 1)}" width="20" customWidth="1"/></cols>' if h else ""
@@ -329,11 +351,12 @@ COLORES = ["000000", "FF0000", "00FF00", "0000FF", "00FFFF", "FF00FF", "FFFF00",
 LINEAS = ["solid", "dashed", "dotted", "dashdotted", "dashdotdotted", "densely dashed", "densely dotted", "densely dashdotted"]
 MARCAS = {1: "square*", 2: "*", 3: "triangle*", 4: "triangle*, mark options={rotate=180}", 5: "diamond*", 6: "+", 7: "x", 8: "asterisk"}
 LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA = 200, 201, 202, 203, 204, 215, 219
+MAPA = -1  # mapas de color, contornos y mapas de calor
 COLUMNAS, BARRAS, ERROR_Y, ERROR_X = 213, 216, 231, 233  # las dos primeras van apiladas
 ANCHO = 15  # cm que ocupa la página de Origin
 
 
-RAROS = {1: "forma no reconocida", 206: "diagrama de caja", 243: "mapa de color o contornos"}
+RAROS = {1: "forma no reconocida", 206: "diagrama de caja", 101: "gráfica 3D", 103: "superficie 3D", 105: "mapa de calor", 226: "mapa de color o contornos", 243: "mapa de color o contornos"}
 
 
 def color(c, k):
@@ -544,6 +567,106 @@ def simplificar(t, eps):
     return sal
 
 
+def tono(c):
+    """Los tres números de un color, o None si es transparente."""
+    if "rgb" in c:
+        return tuple(c["rgb"])
+    if c["tipo"] == 2 and c["regular"] < len(COLORES):
+        return tuple(int(COLORES[c["regular"]][i:i + 2], 16) for i in (0, 2, 4))
+
+
+def tikz(t):
+    return "{rgb,255:red,%d;green,%d;blue,%d}" % t
+
+
+def nivel_escrito(v):
+    return texto(f"{v:.4g}" if abs(v) < 1e5 else f"{v:.2e}", True)
+
+
+def dibujar_mapa(m, calor, ejes, caja, ruta):
+    """Mapa de color sobre una caja (x, y, ancho, alto) en cm: escribe la imagen en ruta y devuelve el TikZ. ejes: (min, max, logarítmico) de X y de Y."""
+    x0, y0, w, h = caja
+    ancho, alto = (max(60, min(900, round(c * 60))) for c in (w, h))
+
+    def lugares(eje, n):
+        a, b, log = eje
+        if log:
+            a, b = math.log10(a), math.log10(b)
+        v = [a + (b - a) * (i + .5) / n for i in range(n)]
+        return [10 ** q for q in v] if log else v
+    xs, ys = lugares(ejes[0], ancho), lugares(ejes[1], alto)
+    niveles = m["niveles"]
+    paleta = [None, tono(m["hueco"]), tono(m["abajo"]), *map(tono, m["colores"])]
+    raya = tono(m["color_linea"]) or (0, 0, 0)
+    if calor:  # celdas centradas en su lugar
+        d = m["datos"]
+        paleta.append(raya)
+
+        def celdas(cs, v):
+            orden = sorted(range(len(cs)), key=cs.__getitem__)
+            c = [cs[i] for i in orden]
+            medios = [(p + q) / 2 for p, q in zip(c, c[1:])]
+            lados = [c[0] - (medios[0] - c[0] if medios else .5), *medios, c[-1] + (c[-1] - medios[-1] if medios else .5)]
+            k = [bisect.bisect_right(lados, q) - 1 for q in v]
+            return [orden[q] if 0 <= q < len(c) else -1 for q in k]
+        ci, cj = celdas(d["xs"], xs), celdas(d["ys"], ys)
+        z = [[d["z"][i][j] if i >= 0 <= j else math.nan for j in cj] for i in ci]
+    else:
+        z = mapa.valores(m["datos"], xs, ys)
+        if not z:
+            return ""
+    fuera = 0 if not calor and "puntos" in m["datos"] else 1
+    indice = [[fuera if v is None else 0 if v != v else 2 + bisect.bisect_right(niveles, v) for v in c] for c in z]
+    if calor and any(m["lineas"]) and max(len(m["datos"]["xs"]), len(m["datos"]["ys"])) < 80:
+        for i in range(ancho):
+            for j in range(alto):
+                if indice[i][j] and (i and ci[i] != ci[i - 1] or j and cj[j] != cj[j - 1]):
+                    indice[i][j] = len(paleta) - 1
+    ruta.write_bytes(mapa.png(ancho, alto, [list(f) for f in zip(*indice)][::-1], paleta))
+    sale = [f"\\node[anchor=south west, inner sep=0pt] at ({x0:.3f}cm,{y0:.3f}cm) {{\\includegraphics[width={w:.3f}cm, height={h:.3f}cm]{{{ruta.name}}}}};\n"]
+    if calor or not any(m["lineas"]):
+        return sale[0]
+    paso = max(1, round(max(ancho, alto) / 150))
+    z = [c[::paso] for c in z[::paso]]
+    kx, ky = w * paso / ancho, h * paso / alto
+    for turno, (v, se_ve, rotulo) in enumerate(zip(niveles, m["lineas"], m["rotulos"])):
+        if not se_ve:
+            continue
+        ls = [q for q in mapa.lineas(z, v) if len(q) > 2]
+        for q in ls:
+            q = [(x0 + (i * paso + .5) / ancho * w, y0 + (j * paso + .5) / alto * h) for i, j in q]
+            camino = " -- ".join(f"({a:.3f},{b:.3f})" for a, b in q)
+            sale.append(f"\\draw[line join=round, line width={max(m['grosor'] or .5, .4) / 2:g}pt, color={tikz(raya)}] {camino};\n")
+        if rotulo and ls:
+            q = max(ls, key=len)
+            if len(q) * max(kx, ky) > .8:
+                i, j = q[int(len(q) * (.15 + turno * .382 % .7))]  # repartidos, para que no queden en fila
+                sale.append(f"\\node[inner sep=1pt, font=\\tiny] at ({x0 + i * kx:.3f}cm,{y0 + j * ky:.3f}cm) {{{nivel_escrito(v)}}};\n")
+    return "".join(sale)
+
+
+def dibujar_barra(m, rect, esc):
+    """La barra de color, dentro del lugar que ocupa en Origin."""
+    l, t, r, b = (v * esc for v in rect)
+    n = len(m["niveles"]) - 1
+    acostada = r - l > b - t
+    largo = max(r - l, b - t)
+    margen, grueso = .02 * largo, min(.6, .4 * min(r - l, b - t))
+    a, paso, sale = (l if acostada else -b) + margen, (largo - 2 * margen) / n, []
+    for i, c in enumerate(m["colores"][:n]):
+        if c := tono(c):
+            p, q = a + i * paso, a + (i + 1) * paso + (.01 if i < n - 1 else 0)  # se enciman un poco para que no se vean rayas
+            sale.append(f"\\fill[color={tikz(c)}] " + (f"({p:.3f},{-t:.3f}) rectangle ({q:.3f},{-t - grueso:.3f});\n" if acostada else f"({l:.3f},{p:.3f}) rectangle ({l + grueso:.3f},{q:.3f});\n"))
+    fin = a + n * paso
+    sale.append("\\draw[line width=.3pt] " + (f"({a:.3f},{-t:.3f}) rectangle ({fin:.3f},{-t - grueso:.3f});\n" if acostada else f"({l:.3f},{a:.3f}) rectangle ({l + grueso:.3f},{fin:.3f});\n"))
+    cada = max(1, math.ceil(n / max(2, min(8, int(largo / (1.1 if acostada else .55))))))
+    for i in range(0, n + 1, cada):
+        p, v = a + i * paso, nivel_escrito(m["niveles"][i])
+        sale.append(f"\\draw[line width=.3pt] ({p:.3f},{-t - grueso:.3f}) -- +(0,-.08) node[below, inner sep=1.5pt, font=\\scriptsize] {{{v}}};\n" if acostada else
+                    f"\\draw[line width=.3pt] ({l + grueso:.3f},{p:.3f}) -- +(.08,0) node[right, inner sep=1.5pt, font=\\scriptsize] {{{v}}};\n")
+    return "".join(sale)
+
+
 def dibujar(g, dir_, columnas, completa=False):
     """Escribe el .tex y sus .dat. Devuelve (ruta o None, avisos).
 
@@ -562,6 +685,13 @@ def dibujar(g, dir_, columnas, completa=False):
             libro = re.sub(r"^[A-Z]_", "", cu["datos"])
             libro_x = re.sub(r"^[A-Z]_", "", cu["datos_x"]) or libro  # X puede venir de otra hoja
             x, y, t = columnas.get((libro_x, cu["x"])), columnas.get((libro, cu["y"])), cu["tipo"]
+            if m := cu.get("mapa"):
+                if not m.get("datos") or not (m["datos"].get("puntos") or m["datos"].get("z")):
+                    avisos.append(f"el mapa de la capa {nc} no se dibuja, no se encontraron sus datos en el archivo")
+                    continue
+                nada = {"nombre": "", "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 9, "datos": []}
+                curvas[nc, k] = {"x": x or nada, "y": y or nada, "t": MAPA, "est": "color=black", "error": {}, "tinte": "black", "mapa": m, "calor": t == 105}
+                continue
             if t in (ERROR_Y, ERROR_X):  # va sobre la curva que dibuja esa columna, y su X es la columna de la curva
                 de = [c for (n, _), c in curvas.items() if n == nc and c["y"] is x and x]
                 if de and y:
@@ -611,8 +741,23 @@ def dibujar(g, dir_, columnas, completa=False):
             base = math.floor(min(eje_x["min"], eje_x["max"]))  # LaTeX pierde precisión con números de millones
             capa = {**capa, "x": {**eje_x, "min": eje_x["min"] - base, "max": eje_x["max"] - base}}
         # 2) datos y curvas
+        mapas = [(k, c) for k, c in mias.items() if c["t"] == MAPA]
+        if mapas:  # los límites que falten salen de los datos
+            d = mapas[0][1]["mapa"]["datos"]
+            for e in "xy":
+                if capa[e]["min"] is None or capa[e]["max"] is None or capa[e]["min"] == capa[e]["max"] or capa[e]["escala"] in (1, 7, 8) and min(capa[e]["min"], capa[e]["max"]) <= 0:
+                    v = d[e + "s"] if "z" in d else [p["xy".index(e)] for p in d["puntos"]]
+                    capa = {**capa, e: {**capa[e], "min": min(v), "max": max(v), "escala": 0}}
+        for k, c in mapas:
+            fondo = dir_ / f"{nombre if completa else 'curva'}_{nc}_{k}_mapa.png"
+            cuerpo.append(dibujar_mapa(c["mapa"], c["calor"], [(capa[e]["min"], capa[e]["max"], capa[e]["escala"] in (1, 7, 8)) for e in "xy"],
+                                       (l * esc, -b * esc, (r - l) * esc, (b - t) * esc), fondo))
+        if capa.get("barra") and (de := mapas or [(k, c) for (_, k), c in curvas.items() if c["t"] == MAPA]):
+            cuerpo.append(dibujar_barra(de[0][1]["mapa"], capa["barra"], esc))
         plots, barras, rotulos, suma = [], [k for k, c in mias.items() if c["t"] in (COLUMNA, BARRA)], None, {}
         for k, c in mias.items():
+            if c["t"] == MAPA:
+                continue
             y, est, error = c["y"]["datos"], c["est"], None
             if c["t"] == HISTOGRAMA:
                 if not any(map(es_num, y)):
@@ -695,9 +840,12 @@ def dibujar(g, dir_, columnas, completa=False):
             for q in "xy":
                 tit = tit.replace(f"\0{q}\0", titulo(prim[q] or prim["y"], True))
             ops.append(f"{dest}label={{{tit}}}")
-            if e == "x" and rotulos:
-                lista = ", ".join(f"{{{texto(v, True)}}}" for v in rotulos)
-                ops.append(f"{dest}tick={{1,...,{len(rotulos)}}}, {dest}ticklabels={{{lista}}}")
+            letreros = rotulos if e == "x" else None
+            if mapas and mapas[0][1]["calor"]:
+                letreros = mapas[0][1]["mapa"]["datos"]["letreros_" + e]
+            if letreros:
+                lista = ", ".join(f"{{{texto(v, True) or chr(92) + 'strut'}}}" for v in letreros)
+                ops.append(f"{dest}tick={{1,...,{len(letreros)}}}, {dest}ticklabels={{{lista}}}")
             elif e == "x" and marcas:
                 ops.append(f"{dest}tick={{{','.join(f'{v - base:.9g}' for v, _ in marcas)}}}, {dest}ticklabels={{{','.join(r for _, r in marcas)}}}")
             elif a["paso"] and not a["escala"] and None not in (a["min"], a["max"]) and 1 < abs((a["max"] - a["min"]) / a["paso"]) < 16:
@@ -711,7 +859,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 factor = float(a["factor"] or 0)
             except ValueError:
                 factor = 0
-            if factor not in (0, 1) and not a["escala"] and not (e == "x" and (rotulos or marcas)):
+            if factor not in (0, 1) and not a["escala"] and not letreros and not (e == "x" and marcas):
                 ops.append(f"{dest}ticklabel={{\\pgfkeys{{/pgf/fpu=true}}\\pgfmathparse{{\\tick*{1 / factor:.10g}}}\\pgfmathprintnumber[precision=2]{{\\pgfmathresult}}}}")
             if not a["etiquetas"][encima and e == "y"]:
                 ops.append(f"{dest}ticklabels={{}}" + (f", {dest}tick=\\empty" if encima else ""))
@@ -979,10 +1127,13 @@ def tabla_final(t):
 
 
 def con_fechas(d):
-    """El proyecto con las fechas y horas como texto, para el JSON."""
+    """El proyecto con las fechas y horas como texto, para el JSON. Los mapas van sin sus datos, que ya están en las hojas."""
     def col(c):
         return {**c, "datos": [v.texto if isinstance(v, Fecha) else v for v in fechar(c["datos"], c["valor"])]} if c["valor"] in (2, 3) else c
-    return {**d, "libros": [{**b, "hojas": [{**h, "columnas": [col(c) for c in h["columnas"]]} for h in b["hojas"]]} for b in d["libros"]]}
+    def curva(c):
+        return {**c, "mapa": {k: v for k, v in c["mapa"].items() if k != "datos"}} if "mapa" in c else c
+    return {**d, "graficas": [{**g, "capas": [{**p, "curvas": [curva(c) for c in p["curvas"]]} for p in g["capas"]]} for g in d["graficas"]],
+            "libros": [{**b, "hojas": [{**h, "columnas": [col(c) for c in h["columnas"]]} for h in b["hojas"]]} for b in d["libros"]]}
 
 
 def texto_notas(d):
@@ -1046,7 +1197,8 @@ def exportar(d, tablas, graficas, columnas, base, nombre, formatos, coma=False, 
             for f in DE_GRAFICAS:
                 if f in formatos and (sitio / f"{seguro(g['nombre'])}.{f}").exists():
                     for p in sitio.iterdir():
-                        if p.suffix == f".{f}" or (f == "tex" and p.suffix == ".dat"):
+                        es_mapa = p.stem.endswith("_mapa")  # el fondo que usa el .tex
+                        if p.suffix == f".{f}" and not es_mapa or (f == "tex" and (p.suffix == ".dat" or es_mapa)):
                             shutil.copy(p, dg)
                     hechos.append(f)
             return hechos, avisos

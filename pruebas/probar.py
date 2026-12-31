@@ -9,10 +9,12 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
+import mapa
 import motor
 
 if len(sys.argv) > 1:
@@ -50,7 +52,63 @@ class Pruebas(unittest.TestCase):
         self.assertEqual(a["datos"], ["NM0", "NM5", "NM10", "NM15", "NM20", "NM30"])
         self.assertEqual(b["datos"], [50, 49, 43.3, 42.3, 34.8, 35.9])
         self.assertEqual(motor.titulo(b), "7 d Compressive strength")
-        self.assertTrue(any("gráficas" in x for x in d["avisos"]))
+        self.assertEqual(d["avisos"], [])
+
+    def test_nombre_comprimido(self):
+        """Con letras repetidas, como en Au111New999_A, el nombre va comprimido."""
+        b = b"\x0a\x00\x10\x95\x02Au\xc01\x03New\xc09\x02_A\x87\x02\xc8\x10" + bytes(40)
+        self.assertIn(b"Au111New999_A", [n for _, n, _ in motor.leer_opju.nombres(b)])
+
+    def test_nota(self):
+        b = b"\x10\x80\x01\x10\xa0\x06Notes\0\n\x0dmuestra 1: Ag\0\n\0"
+        self.assertEqual(motor.leer_opju.notas(b, 0), [("Notes", "muestra 1: Ag")])
+
+    def test_ventana_con_guion(self):
+        """El nombre de una gráfica puede empezar con número, y lo que hay dentro de una miniatura no cuenta."""
+        def bloque(nombre):
+            c, falta = b"\x02\0\0" + bytes([len(nombre)]) + nombre, 193 - len(nombre)
+            while falta:
+                n = min(falta, 66)
+                n -= 3 if 0 < falta - n < 3 else 0
+                c, falta = c + bytes([0x80 + n - 3]), falta - n
+            return b"\x80" + bytes([len(c)]) + c
+        png = b"\x89PNG\r\n\x1a\n" + bloque(b"Falsa") + b"IEND\xaeB`\x82"
+        v = [motor.leer_opju.cadena(r, 2, 25) for q, r, _ in motor.leer_opju.bloques(png + bloque(b"211-3"), 0) if q == "ventana"]
+        self.assertEqual(v, ["211-3"])
+
+    def test_matriz_de_hoja(self):
+        d = motor.leer_opju.de_matriz({"filas": 2, "cols": 3, "rango": {"x1": "0", "x2": "10", "y1": "5", "y2": "6"}, "datos": [1., 2., 3., 4., 5., 6.]})
+        self.assertEqual((d["xs"], d["ys"], d["z"]), ([0, 5, 10], [5, 6], [[1, 4], [2, 5], [3, 6]]))
+
+    def test_mapa_interpola(self):
+        """Un plano se recupera exacto de una matriz, de una cuadrícula incompleta y de puntos sueltos."""
+        azar, plano, lugares = random.Random(2), lambda x, y: 2 * x - 3 * y + 1, [.7, 2.5, 3.9]
+        matriz = {"xs": [0, 2, 5], "ys": [4, 1, 0], "z": [[plano(x, y) for y in (4, 1, 0)] for x in (0, 2, 5)]}
+        cuadros = {"puntos": [(x, y, plano(x, y)) for x in range(6) for y in range(6) if (x, y) != (5, 5)]}
+        sueltos = {"puntos": [(x, y, plano(x, y)) for x, y in ((azar.uniform(-1, 6), azar.uniform(-1, 6)) for _ in range(300))]}
+        for d in (matriz, cuadros, sueltos):
+            for x, c in zip(lugares, mapa.valores(d, lugares, lugares)):
+                for y, z in zip(lugares, c):
+                    self.assertAlmostEqual(z, plano(x, y))
+        self.assertIsNone(mapa.valores(cuadros, [4.9], [4.9])[0][0])
+
+    def test_lineas_de_nivel(self):
+        z = [[math.hypot(i - 20, j - 20) for j in range(41)] for i in range(41)]
+        linea, = mapa.lineas(z, 10)
+        self.assertEqual(linea[0], linea[-1])
+        self.assertTrue(all(abs(math.hypot(x - 20, y - 20) - 10) < .02 for x, y in linea))
+
+    def test_dibujar_mapa(self):
+        c = lambda *t: {"tipo": 3, "regular": 0, "rgb": list(t)}
+        m = {"niveles": [0., 1., 2.], "colores": [c(255, 0, 0), c(0, 255, 0), c(0, 0, 255)], "abajo": c(0, 0, 0), "hueco": c(9, 9, 9), "lineas": [False, True, False],
+             "rotulos": [False] * 3, "color_linea": c(0, 0, 0), "grosor": .5, "datos": {"xs": [0., 1.], "ys": [0., 1.], "z": [[0., 0.], [2., 2.]]}}
+        t = motor.dibujar_mapa(m, False, [(0, 1, False)] * 2, (0, 0, 2, 1), self.tmp / "a_mapa.png")
+        self.assertEqual((t.count("includegraphics"), t.count("\\draw")), (1, 1))
+        b = (self.tmp / "a_mapa.png").read_bytes()
+        self.assertEqual((b[:8], int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")), (b"\x89PNG\r\n\x1a\n", 120, 60))
+        i = b.index(b"IDAT")
+        fila = zlib.decompress(b[i + 4:i + 4 + int.from_bytes(b[i - 4:i], "big")])[1:121]
+        self.assertEqual((fila[5], fila[115]), (3, 4))  # rojo a la izquierda, verde a la derecha
 
     def test_opju_danado(self):
         azar = random.Random(1)

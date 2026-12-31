@@ -10,7 +10,8 @@ import re
 import struct
 
 NOMBRE = re.compile(rb"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]+(?:@\d+)?")
-CONTORNO = re.compile(rb"CS_\d+")  # coordenadas de las líneas de un contorno, no son columnas pero cuentan en su orden
+CONTORNO = re.compile(rb"CS_\d+|VM\d+(?:__[01])?")  # coordenadas de las líneas de un contorno, y hojas vistas como matriz: no son columnas pero cuentan en su orden
+VIRTUAL = re.compile(rb"VM\d+(?:__[01])?(?=[\x80-\x9f][\x01-\x07].[\x10\x11])", re.S)
 MATRIZ = re.compile(rb"[A-Za-z][A-Za-z0-9]*(?:@\d+)?(?=[\x80-\x9f][\x01-\x07].[\x50\x51])", re.S)  # sus datos llevan solo el nombre del libro
 TRIPLE = re.compile(rb"(?<=[\x80-\xbf])(?=(?:[\x01-\x19][A-Za-z0-9_]+)?[\xc0-\xd9][A-Za-z0-9][\x01-\x19\xc0-\xd9][A-Za-z0-9_])")
 NOTA = re.compile(rb"(?=([\x01-\x19])([A-Za-z][A-Za-z0-9_]*)\0\n)")
@@ -235,7 +236,7 @@ def textos(b, p, v):
 
 def nombres(b):
     """[(posición, nombre, posición donde acaba)] de lo que parece el nombre de un conjunto de datos."""
-    ms = {m.end(): (m.start(), m[0]) for r in (MATRIZ, NOMBRE) for m in r.finditer(b) if m.start() and b[m.start() - 1] == len(m[0])}
+    ms = {m.end(): (m.start(), m[0]) for r in (MATRIZ, NOMBRE, VIRTUAL) for m in r.finditer(b) if m.start() and b[m.start() - 1] == len(m[0])}
     for m in TRIPLE.finditer(b):  # con tres letras iguales seguidas el nombre va comprimido, como en ceros()
         p, n = m.start(), b""
         while p < len(b) - 2 and len(n) < 60 and (b[p] < 0x40 and b[p] or b[p] >= 0xC0):
@@ -287,7 +288,7 @@ def ceros(b, p, tope):
 
 
 def ficha(b, p):
-    """(tipo, letra, filas, clase de valor, posición) si ahí empieza la ficha de una columna."""
+    """(tipo, letra, filas, clase de valor, posición, número de sus datos) si ahí empieza la ficha de una columna."""
     try:
         r, q = ceros(b, p, 503)
     except IndexError:
@@ -295,7 +296,7 @@ def ficha(b, p):
     n = r[18:30].split(b"\0")[0]
     if len(r) < 300 or r[0] != 0x10 or r[17] > 8 or not re.fullmatch(rb"[A-Za-z][A-Za-z0-9]*", n):
         return None
-    return r[17], n.decode(), int.from_bytes(r[11:15], "little"), (r[0x1E] & 15, r[0x1F]), q
+    return r[17], n.decode(), int.from_bytes(r[11:15], "little"), (r[0x1E] & 15, r[0x1F]), q, corto(r, 4)
 
 
 HOJA = re.compile(rb"\x0a\x00\x10\x01\x09_SEPD")
@@ -331,7 +332,7 @@ def rotulo(b, p, fin):
 
 
 def fichas(b, libros):
-    """{(libro, hoja, letra): (tipo, rótulo)} y {(libro, hoja): nombre}."""
+    """{(libro, hoja, letra): (tipo, rótulo, filas, clase, número de sus datos)} y {(libro, hoja): nombre}."""
     vent = sorted((m.start(1), l) for l in libros  # el nombre puede diferir en mayúsculas
                   for m in re.finditer(rb"\x80.{1,4}?\0\0(" + re.escape(l.encode()) + rb")(?![A-Za-z0-9_@])", b, re.S | re.I))
     cols, hojas = {}, {}
@@ -343,7 +344,7 @@ def fichas(b, libros):
         vistas, js = set(), 0
         if any(k[0] == l for k in cols):
             continue
-        for k, (p, tipo, c, largo, clase, q) in enumerate(ms):
+        for k, (p, tipo, c, largo, clase, q, cual) in enumerate(ms):
             while js < len(sep) and sep[js] < p:
                 num, js, vistas = num + 1, js + 1, set()
                 e = sep[js - 1]
@@ -355,7 +356,7 @@ def fichas(b, libros):
                 num, vistas = num + 1, set()
             vistas.add(c)
             z = min(ms[k + 1][0] if k + 1 < len(ms) else fin, q + 3000, next((s for s in sep if s > p), fin))
-            cols[l, num, c] = (tipo, rotulo(b, q, z), largo, clase)
+            cols[l, num, c] = (tipo, rotulo(b, q, z), largo, clase, cual)
     return cols, hojas
 
 
@@ -393,6 +394,7 @@ def emparejar(datos, cols):
 # ---------- gráficas ----------
 # Son las estructuras del .opj (ventana, capa, rótulo, curva, eje), cada una en un bloque 80, largo y contenido sin sus ceros.
 # Qué hay en cada lugar de ellas se tomó de liborigin.
+NOMBRE_RARO = re.compile(rb"\0\0[A-Za-z0-9][^\0-\x1f\x7f-\xff]{0,23}\0")  # los de las gráficas pueden llevar guiones o empezar con número
 NOMBRE_VENTANA = re.compile(rb"\0\0([A-Za-z][A-Za-z0-9_]{0,23})\0")
 NOMBRE_ROTULO = re.compile(rb"[A-Za-z_&0-9][\x20-\x7e]*\0")
 
@@ -424,17 +426,22 @@ def bloque(b, p):
 
 def bloques(b, p):
     """Va dando (qué es, contenido, posición donde acaba) de los bloques que se reconocen por su tamaño y forma."""
+    imagen = b.find(PNG, p)
     while (p := b.find(b"\x80", p)) >= 0:
+        if 0 <= imagen < p:  # dentro de las miniaturas hay de todo, se saltan
+            fin = b.find(b"IEND\xaeB`\x82", imagen)
+            p, imagen = max(p, fin), b.find(PNG, max(p, fin, imagen + 8))
+            continue
         r, fin = bloque(b, p) or (b"", 0)
         n, que = len(r), ""
-        if 190 < n < 300 and NOMBRE_VENTANA.match(r):
+        if 190 < n < 300 and (NOMBRE_VENTANA.match(r) or n == 195 and NOMBRE_RARO.match(r)):
             que = "ventana"
         elif 350 < n < 460 and 0x0A in (b[p - 1], b[p - 1] or b[p - 2]):
             que = "capa"
         elif 125 < n < 200 and NOMBRE_ROTULO.match(r, 0x46):
             que = "rotulo"
         elif 500 < n < 600:
-            que = {0x10: "columna", 0x11: "eje"}.get(r[0], "curva")
+            que = {0x10: "columna", 0x11: "eje", 1: "curva" if 512 < n < 522 else ""}.get(r[0], "")
         if que:
             yield que, r, fin
         p = fin if que else p + 1
@@ -485,6 +492,7 @@ def corto(r, p):
     return struct.unpack_from("<H", r, p)[0]
 
 
+MAPAS = {105, 226, 243}
 EN_3D = {101, 103, 183, 184, 185, 210, 211, 212, 236, 237, 238, 239, 240, 241, 242}
 
 
@@ -508,13 +516,88 @@ def rotular(capa, r, uno, dos):
         capa["es3d"] = True
     elif n == "SPECTRUM1":
         capa["es3d"] = False
+        capa["barra"] = None if oculto else rect
     elif r[2] == 0 and texto and not oculto and len(uno) > 4 and n not in ("DelData", "ZF", "ZB", "3D"):
         giro = struct.unpack_from("<h", uno, 2)[0] // 10
         capa["textos"].append({"texto": texto, "rect": rect, "tam": uno[4], "giro": giro, "color": tinta(r, 0x33)})
 
 
-def graficas(b, p, donde, equis):
-    """Gráficas que hay desde p. donde: {número de columna: (libro, columna)}. equis: {número: número de su X en la hoja}."""
+PNG = b"\x89PNG\r\n\x1a\n"
+NIVELES = b"\x01\x58\x80\x09\x98\x03\x40\xb3"  # así empieza lo que sigue a una curva con colores por nivel
+
+
+def niveles(b, p):
+    """Los niveles y colores de un mapa, que van tras su curva, o None."""
+    q = b.find(NIVELES, p, p + 600)
+    s = ceros(b, q, 1 << 20)[0] if q >= 0 else b""
+    i = s.find(b"\x76\x11\x11\x11", 0x100)
+    if i < 0:
+        return None
+    n, (total, paso) = struct.unpack_from("<I", s, i + 0x10)[0], struct.unpack_from("<2I", s, i + 0xA2)
+    if not 0 < n <= total - 5 or total > 5000 or paso != 0x40 or i + 0xAA + total * paso > len(s):
+        return None
+    reg = [s[i + 0xAA + k * paso:i + 0xAA + (k + 1) * paso] for k in range(n + 5)]  # el 2 va por debajo, el 3 en los huecos y luego los niveles
+    return {"niveles": [real(r, 8) for r in reg[4:]], "colores": [tinta(r, 0) for r in reg[4:]], "abajo": tinta(reg[2], 0), "hueco": tinta(reg[3], 0),
+            "lineas": [not r[42] & 2 for r in reg[4:]], "rotulos": [bool(r[42] & 1) for r in reg[4:]], "color_linea": tinta(reg[4], 36), "grosor": corto(reg[4], 34) / 500}
+
+
+def virtuales(b, libros):
+    """{nombre: datos} de las hojas que se dibujan como matriz. Sus opciones van en un XML."""
+    sale = {}
+    for m in re.finditer(rb"\x1bXFTHEME_PLOTVM\x04\x01", b):
+        try:
+            n, q = entero(b, m.end())
+            x = lz4(b, q + 5, q + n, int.from_bytes(b[q + 1:q + 5], "little")).decode("utf-8", "replace")
+        except (NoEntendido, IndexError):
+            continue
+        op = dict(re.findall(r"<(\w+) [^>]*>([^<]*)</", x))
+        r = re.fullmatch(r"\[([^\]]+)\]([^!]*)(?:!(\w+)[^:]*(?::(\w+).*)?)?", op.get("irng", "").replace("&quot;", '"'))
+        libro = r and next((l for n, l in libros.items() if n.lower() == r[1].lower()), None)
+        hojas = list(libro["hojas"].values()) if libro else []
+        hoja = next((h for h in hojas if h["nombre"] == r[2]), hojas[0] if len(hojas) == 1 else None)
+        if not hoja:
+            continue
+        cols = hoja["columnas"]
+        lugar = {c["nombre"]: i for i, c in enumerate(cols)} | {str(i + 1): i for i in range(len(cols))}
+        cols = cols[lugar.get(r[3], 0):lugar.get(r[4], len(cols) - 1) + 1]
+        primera, eje = op.get("rowpos", "0"), []
+        if op.get("colpos") == "1" and cols:
+            eje, cols = cols[0]["datos"], cols[1:]
+        corta = primera in ("1", "2")  # el otro eje está en el primer renglón de los datos
+        filas = max((len(c["datos"]) for c in cols), default=0) - corta
+        if filas < 1:
+            continue
+        arriba = [(c["datos"] or [None])[0] for c in cols] if corta else [c["largo"] for c in cols] if primera == "3" else []
+        z = [[v if isinstance(v, float) else None for v in (c["datos"] + [None] * (filas + corta))[corta:filas + corta]] for c in cols]
+        d = {"arriba": arriba, "eje": (eje + [None] * (filas + corta))[corta:filas + corta], "z": z}
+        if op.get("format") == "0":
+            d = {"arriba": d["eje"], "eje": arriba, "z": [list(c) for c in zip(*z)]}
+        sale[op.get("vmname", "")] = rejilla(d["z"], d["arriba"], d["eje"])
+    return sale
+
+
+def rejilla(z, xs, ys):
+    """z por columnas con sus coordenadas. Si no son números se usa el lugar, y si son textos se guardan como letreros."""
+    d = {"z": z}
+    for e, v, n in (("x", xs, len(z)), ("y", ys, len(z[0]) if z else 0)):
+        bien = len(v) == n and all(isinstance(q, float) for q in v)
+        d[e + "s"], d["letreros_" + e] = v if bien else [i + 1.0 for i in range(n)], [q if isinstance(q, str) else "" for q in (v + [""] * n)[:n]] if not bien else None
+    return d
+
+
+def de_matriz(m):
+    nc, nf, r = m["cols"], m["filas"], m["rango"]
+    try:
+        x1, x2, y1, y2 = (float(r[k]) for k in ("x1", "x2", "y1", "y2"))
+    except (KeyError, ValueError):
+        x1, x2, y1, y2 = 1.0, float(nc), 1.0, float(nf)
+    d = m["datos"]
+    return rejilla([d[c::nc] for c in range(nc)], [x1 + (x2 - x1) * i / (nc - 1 or 1) for i in range(nc)], [y1 + (y2 - y1) * i / (nf - 1 or 1) for i in range(nf)])
+
+
+def graficas(b, p, donde, equis, fuentes):
+    """Gráficas que hay desde p. donde: {número de columna: (libro, columna)}. equis: {número: número de su X en la hoja}.
+    fuentes: {número: datos de una matriz, o los valores de una columna}, para los mapas."""
     sale, g, capa = [], None, None
     for que, r, fin in bloques(b, p):
         if que == "ventana":
@@ -525,7 +608,7 @@ def graficas(b, p, donde, equis):
         elif que == "capa":
             capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
             capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "desfase": [0, 0], "hist": [None] * 3,
-                     "leyenda": "", "textos": [], "curvas": [], "otros": {}, "es3d": False, "hoja": False, "ejes": 0}
+                     "leyenda": "", "textos": [], "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
             g["capas"].append(capa)
         elif capa and que == "rotulo":
             q = fin + (b[fin:fin + 1] == b"\0")
@@ -544,6 +627,14 @@ def graficas(b, p, donde, equis):
                                    "estilo": r[0x12], "grosor": corto(r, 0x15) / 500, "color": tinta(r, 0x16A), "color_simbolo": tinta(r, 0x132), "relleno": tinta(r, 0xC2), "area": r[0x1C] == 2, "tipo_area": r[0x1E],
                                    "borde": tinta(r, 0xD2), "grosor_borde": corto(r, 0xD0) / 500, "interior": r[0x18],
                                    "simbolo": r[0x17], "tam": corto(r, 0x19) / 500})
+            if r[0x4C] in MAPAS and (m := niveles(b, fin)):
+                z = fuentes.get(ny)
+                if isinstance(z, dict):
+                    m["datos"] = z
+                elif z and r[0x4C] == 243 and isinstance(xs := fuentes.get(corto(r, 0x4D)), list) and isinstance(ys := fuentes.get(corto(r, 0x23)), list):
+                    m["datos"] = {"puntos": [t for t in zip(xs, ys, z) if all(isinstance(v, float) for v in t)]}
+                    capa["curvas"][-1]["x"] = donde.get(corto(r, 0x4D), ("", ""))[1]
+                capa["curvas"][-1]["mapa"] = m
     buenas = []
     for g in sale:
         if not g["capas"] or any([c.pop("hoja") for c in g["capas"]]):
@@ -552,29 +643,41 @@ def graficas(b, p, donde, equis):
             del c["ejes"]
             for e, t in c.pop("otros").items():
                 c[e]["titulo"] = c[e]["titulo"] or t
-            g["es3d"] |= c.pop("es3d") or any(cu["tipo"] in EN_3D for cu in c["curvas"])
+            plano = any("mapa" in cu for cu in c["curvas"])
+            g["es3d"] |= c.pop("es3d") and not plano or any(cu["tipo"] in EN_3D for cu in c["curvas"])
         buenas.append(g)
     return buenas
 
 
 def numeros(b, p, orden):
-    """{número: clave} y {número: número de su X}. El número es su orden en el archivo, y las fichas de las hojas lo confirman o corrigen."""
-    por, libro = {n: k for n, k in enumerate(orden, 1)}, ""
-    ancla, equis = {}, {}
+    """{número: clave}, {número: número de su X} {(libro, número interno de la hoja): lugar en que se ve} y si todo cuadró.
+    El número es su orden en el archivo, y las fichas de las hojas lo confirman o corrigen."""
+    por, libro, hoja = {n: k for n, k in enumerate(orden, 1)}, "", 0
+    ancla, equis, capas = {}, {}, {}
     for que, r, _ in bloques(b, p):
         if que == "ventana":
-            libro = cadena(r, 2, 25)
+            libro, hoja = cadena(r, 2, 25), 0
+        elif que == "capa":
+            hoja += 1
         elif que == "columna":
+            capas[corto(r, 4)] = hoja
             ancla[corto(r, 4)], equis[corto(r, 4)] = (libro.lower(), cadena(r, 18, 12)), corto(r, 0x23)
     if all((k := por.get(n)) and k[2] == a[1] and a[0] in ("", k[0].lower()) for n, a in ancla.items()):
-        return por, equis
+        lugares = {}
+        for n, h in capas.items():
+            lugares.setdefault(por[n][:2], set()).add(h)
+        return por, equis, {k: min(h) for k, h in lugares.items() if len(h) == 1}, True
     libres, por = list(orden), {}
     for n in sorted(ancla):
         k = next((k for k in libres if (k[0].lower(), k[2]) == ancla[n]), None)
         if k:
             por[n] = k
             libres.remove(k)
-    return por, equis
+    for n, k in enumerate(orden, 1):  # las matrices no tienen ficha, y las virtuales van al principio
+        if k[2]:
+            break
+        por.setdefault(n, k)
+    return por, equis, {}, False
 
 
 def ajuste(b, fin):
@@ -587,7 +690,7 @@ def ajuste(b, fin):
 
 
 def matrices(b, p, datos):
-    """datos: {(nombre en minúsculas, hoja): valores}. El tamaño está en la capa y el rango en los rótulos X1, X2, Y1 y Y2."""
+    """datos: {(nombre en minúsculas, lugar de la hoja): valores}. El tamaño está en la capa y el rango en los rótulos X1, X2, Y1 y Y2."""
     libro, hoja, sale = "", 0, {}
     for que, r, fin in bloques(b, p):
         if que == "ventana":
@@ -722,10 +825,13 @@ def proyecto(b):
 def armar(b):
     datos, extra, malas, orden, tras, sueltos = {}, {}, {}, [], 0, {}  # orden lleva también los repetidos
     for pos, nombre, v, motivo, p in conjuntos(b):
-        if "_" not in nombre:
-            if v is not None:
+        if "_" not in nombre or CONTORNO.fullmatch(nombre.encode()):
+            if motivo == "contorno":
+                tras = max(tras, p)
+                orden.append((nombre, 1, ""))
+            elif v is not None:
                 l, _, h = nombre.partition("@")
-                sueltos[l.lower(), int(h or 1)], tras = v, max(tras, p)
+                sueltos[l, int(h or 1)], tras = v, max(tras, p)
                 orden.append((l, int(h or 1), ""))
             continue
         l, c = nombre.rsplit("_", 1)
@@ -735,20 +841,26 @@ def armar(b):
             tras = max(tras, p)
             orden.append(k)
         if v is None:
-            if motivo not in ("sin registro", "contorno"):  # lo primero son letras al azar que parecen un nombre
+            if motivo != "sin registro":  # lo primero son letras al azar que parecen un nombre
                 malas[k] = motivo
         elif k not in datos:
             while v and v[-1] in (None, ""):
                 v.pop()
             datos[k], extra[k] = v, etiquetas(b, p, len(b))
-    mats, textos_ = matrices(b, tras, sueltos) if sueltos else [], notas(b, tras)
+    num, equis, lugares, exacta = numeros(b, tras, orden)
+    mats, textos_ = matrices(b, tras, {(k[0].lower(), lugares.get(k, k[1])): v for k, v in sueltos.items()}) if sueltos else [], notas(b, tras)
     if not datos and not mats:
         raise NoEntendido("no se encontró ninguna columna que se pueda leer")
     cols, hojas = fichas(b, {k[0] for k in datos})
     cuentas = formulas(b, tras)
-    par, libros, avisos = emparejar(datos, cols), {}, []
+    seguras = {}
+    if exacta:  # cada ficha dice el número de sus datos
+        for (l, h, c), f in cols.items():
+            if (k := num.get(f[4])) and (k[0], k[2]) == (l, c):
+                seguras.setdefault(k[:2], set()).add(h)
+    par, libros, avisos = emparejar(datos, cols) | {k: min(h) for k, h in seguras.items() if len(h) == 1}, {}, []
     lugar = {k: i for i, k in enumerate(cols)}  # las columnas van como se ven en la hoja
-    for k in sorted(datos, key=lambda k: (k[:2], lugar.get((k[0], par.get(k[:2]), k[2]), 0))):
+    for k in sorted(datos, key=lambda k: (k[0], par.get(k[:2], k[1]), k[1], lugar.get((k[0], par.get(k[:2]), k[2]), 0))):
         l, h, c = k
         v, e = datos[k], extra[k]
         if v and all(x is None or isinstance(x, str) and x.startswith("cell://") for x in v):
@@ -762,14 +874,21 @@ def armar(b):
         libro = libros.setdefault(l, {"nombre": l, "etiqueta": e.get("titulo", ""), "hojas": {}})
         hoja = libro["hojas"].setdefault(h, {"nombre": hojas.get((l, par.get((l, h)))) or e.get("hoja", ""), "columnas": []})
         hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": f[3][0] if f and f[3][0] in (2, 3, 4, 5) else 9, "formato": 0, "hoja": h - 1,
-                                 "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), par.get((l, h), h), c), ""), "datos": v})
+                                 "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), lugares.get((l, h), par.get((l, h), h)), c), ""), "datos": v})
     if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
         avisos.append(f"{n} celdas tenían una fórmula sin su resultado, se calcularon aquí")
     sitio = {(l["nombre"], h): i for l in libros.values() for i, h in enumerate(l["hojas"], 1)}
-    num, equis = numeros(b, tras, orden)
     donde = {n: (f"{k[0]}@{sitio[k[:2]]}" if sitio[k[:2]] > 1 else k[0], k[2]) for n, k in num.items() if k[:2] in sitio}
     try:
-        dibujos = graficas(b, tras, donde, equis)
+        fuentes, planas, hechas = {}, {(m["nombre"].lower(), int(m["hoja"][5:] or 1)): m for m in mats}, virtuales(b, libros)
+        for n, k in num.items():
+            if k in datos:
+                fuentes[n] = datos[k]
+            elif k[0] in hechas:
+                fuentes[n] = hechas[k[0]]
+            elif m := planas.get((k[0].lower(), lugares.get(k[:2], k[1]))):
+                fuentes[n] = de_matriz(m)
+        dibujos = graficas(b, tras, donde, equis, fuentes)
     except (IndexError, struct.error):  # los datos valen aunque una gráfica venga dañada
         dibujos = []
         avisos.append("las gráficas están dañadas y no se pudieron leer")

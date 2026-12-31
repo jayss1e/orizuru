@@ -272,7 +272,7 @@ def principal():
     if sal.exists():
         shutil.rmtree(sal)
     (sal / "app").mkdir(parents=True)
-    for f in ("motor.py", "leer_opju.py", "ventana.py", "convertir-opj", "icono.svg"):
+    for f in ("motor.py", "leer_opju.py", "mapa.py", "ventana.py", "convertir-opj", "icono.svg"):
         shutil.copy(RAIZ / f, sal / "app")
     shutil.copy(RAIZ / "LICENSE", sal / "LICENSE.txt")
     # con fin de línea de Windows

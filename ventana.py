@@ -578,7 +578,7 @@ class Ventana(QMainWindow):
             self.titulo.setText(f"<b>{nombre}</b>")
             return self.decir("Dibujando…")
         sitio, _, avisos = self.g_listas[n]
-        png = next(iter(sitio.glob("*.png")), None)
+        png = next((p for p in sitio.glob("*.png") if not p.stem.endswith("_mapa")), None)
         self.titulo.setText(f"<b>{nombre}</b>" + (f" · {'. '.join(avisos)}" if avisos and png else ""))
         self.titulo.setWordWrap(True)
         if png:
@@ -614,7 +614,7 @@ class Ventana(QMainWindow):
             self.pestanas.show()
             self.poner_tabla(self.en_excel[n])
         elif p.suffix in (".png", ".pdf", ".svg"):
-            self.imagen.poner(next(p.parent.glob("*.png"), p))
+            self.imagen.poner(next((q for q in p.parent.glob("*.png") if not q.stem.endswith("_mapa")), p))
             self.vista.setCurrentWidget(self.imagen)
         else:
             with p.open(encoding="utf-8", errors="replace") as f:
