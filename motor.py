@@ -907,7 +907,7 @@ def dibujar(g, dir_, columnas, completa=False):
             if c["t"] in (LINEA, PUNTOS, AMBOS) and all(None not in q[:2] for q in ejes):
                 dentro_ = sum(es_num(p) and es_num(q) and min(ejes[0][:2]) <= p <= max(ejes[0][:2]) and min(ejes[1][:2]) <= q <= max(ejes[1][:2]) for p, q in pares)
                 if not dentro_ and any(es_num(p) and es_num(q) for p, q in pares):
-                    avisos.append(f"la curva {k} queda fuera de los ejes, en Origin puede ir con un desfase")
+                    avisos.append(f"la curva {k} de la capa {nc} queda fuera de los ejes, en Origin puede ir con un desfase")
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS):
                 pares = acotar(pares, ejes, c["t"] != PUNTOS)
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS, AREA) and (not completa or len(pares) > LIMITE):

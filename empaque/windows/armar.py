@@ -43,6 +43,11 @@ EJEMPLO = r"""\begin{document}
 \addplot[fill=blue, fill opacity=0.4] coordinates {(1,1) (2,2)} \closedcycle;
 \end{axis}
 \begin{axis}[at={(18cm,0cm)}]\addplot[xbar, bar width=0.8] coordinates {(1,1) (2,2)};\addlegendimage{area legend, fill=red}\addlegendentry{b}\end{axis}
+\node[anchor=south west, inner sep=0pt] at (0cm,9cm) {\includegraphics[width=2cm, height=1cm]{m.png}};
+\begin{axis}[at={(0cm,12cm)}, xtick={1,2}, xticklabels={{a},{b}}, xticklabel style={rotate=30, anchor=north east}]
+\draw[line width=.5pt, fill=red] (axis cs:1,1) rectangle (axis cs:2,2);\addplot[error bars/y dir=both, error bars/y explicit] coordinates {(1,1) +- (0,1)};
+\end{axis}
+\node at (9cm,12cm) {{\fboxsep=0pt\fbox{\rule{0pt}{1.1ex}\rule{1.1ex}{0pt}}}};
 \node[rotate=90, font=\fontsize{11.8}{14.2}\selectfont, align=left] {uno\\dos \textbackslash{} \textasciitilde{}};
 \end{tikzpicture}
 \end{document}
@@ -164,6 +169,7 @@ def latex():
     gen = trabajo / "generado" / "ejemplo"
     shutil.rmtree(gen, ignore_errors=True)
     gen.mkdir(parents=True)
+    (gen / "m.png").write_bytes(motor.mapa.png(2, 1, [[0, 1]], [(255, 0, 0), (0, 0, 255)]))
     (gen / "e.tex").write_text(motor.PREAMBULO + "\n" + EJEMPLO, encoding="utf-8")
     correr("pdflatex", "-recorder", "-interaction=batchmode", "-halt-on-error", "e.tex", cwd=gen, stdout=subprocess.DEVNULL)
     for l in (gen / "e.fls").read_text().splitlines():
