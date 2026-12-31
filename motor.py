@@ -10,7 +10,7 @@ import ejes as lugares
 import leer_opju
 import mapa
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 AQUI = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
