@@ -738,6 +738,8 @@ def dibujar(g, dir_, columnas, completa=False):
     avisos, nombre, cuerpo = [], seguro(g["nombre"]), []
     if g["es3d"]:
         return None, ["es una gráfica 3D, no se convierte"]
+    if raras := {c["coordenadas"] for c in g["capas"] if c.get("coordenadas")}:
+        return None, [f"es una gráfica {' y '.join(sorted(raras))}, no se convierte"]
     esc = ANCHO / (g["ancho"] or 6600)
     # 1) qué curvas se pueden dibujar, y con qué estilo
     curvas = {}
@@ -902,6 +904,10 @@ def dibujar(g, dir_, columnas, completa=False):
                         pares = [(None, None) if f else p for p, f in zip(pares, lejos)]
                         if c["t"] != PUNTOS:
                             avisos.append(f"la curva {k} tiene puntos muy lejos de los ejes, ahí se corta la línea")
+            if c["t"] in (LINEA, PUNTOS, AMBOS) and all(None not in q[:2] for q in ejes):
+                dentro_ = sum(es_num(p) and es_num(q) and min(ejes[0][:2]) <= p <= max(ejes[0][:2]) and min(ejes[1][:2]) <= q <= max(ejes[1][:2]) for p, q in pares)
+                if not dentro_ and any(es_num(p) and es_num(q) for p, q in pares):
+                    avisos.append(f"la curva {k} queda fuera de los ejes, en Origin puede ir con un desfase")
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS):
                 pares = acotar(pares, ejes, c["t"] != PUNTOS)
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS, AREA) and (not completa or len(pares) > LIMITE):
@@ -1003,7 +1009,8 @@ def dibujar(g, dir_, columnas, completa=False):
                 continue  # ya está en la leyenda, o quedó fuera de la página
             giro = tx["giro"] % 360
             px, py = (tl, tb) if 45 <= giro < 135 else (tr, tt) if 225 <= giro < 315 else (tl, tt)  # la esquina donde empieza el renglón
-            lineas = [texto(q, True) for q in tx["texto"].replace("\r", "").split("\n") if q.strip()]
+            lineas = [texto(re.sub(r"%\(\?([XY])\)", auto, q), True) for q in tx["texto"].replace("\r", "").split("\n") if q.strip()]
+            lineas = [q.replace("\0x\0", titulo(prim["x"] or prim["y"], True)).replace("\0y\0", titulo(prim["y"], True)) for q in lineas]
             if lineas:
                 pt = min(max(tx["tam"] * ANCHO / 27.94, 6), 16)
                 cuerpo.append(f"\\node[anchor=north west, inner sep=0pt, align=left, color={color(tx['color'], 0)}, rotate={giro}, font=\\fontsize{{{pt:.1f}}}{{{pt * 1.2:.1f}}}\\selectfont]"

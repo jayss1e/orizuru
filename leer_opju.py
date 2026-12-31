@@ -610,7 +610,7 @@ def graficas(b, p, donde, equis, fuentes):
             continue
         elif que == "capa":
             capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
-            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "desfase": [0, 0], "hist": [None] * 3,
+            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "coordenadas": ("", "polar", "ternaria", "")[r[0xAA] & 3], "desfase": [0, 0], "hist": [None] * 3,
                      "leyenda": "", "textos": [], "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
             g["capas"].append(capa)
         elif capa and que == "rotulo":
@@ -865,12 +865,14 @@ def armar(b):
             if (k := num.get(f[4])) and (k[0], k[2]) == (l, c):
                 seguras.setdefault(k[:2], set()).add(h)
     par, libros, avisos = emparejar(datos, cols) | {k: min(h) for k, h in seguras.items() if len(h) == 1}, {}, []
+    enlaces = set()
     lugar = {k: i for i, k in enumerate(cols)}  # las columnas van como se ven en la hoja
     for k in sorted(datos, key=lambda k: (k[0], par.get(k[:2], k[1]), k[1], lugar.get((k[0], par.get(k[:2]), k[2]), 0))):
         l, h, c = k
         v, e = datos[k], extra[k]
         if v and all(x is None or isinstance(x, str) and x.startswith("cell://") for x in v):
-            continue  # tablas de resultados, solo traen referencias
+            enlaces.add((l, h))  # tablas de resultados, solo traen referencias
+            continue
         f = cols.get((l, par.get((l, h)), c))
         if not v and not f:
             continue
@@ -881,6 +883,8 @@ def armar(b):
         hoja = libro["hojas"].setdefault(h, {"nombre": hojas.get((l, par.get((l, h)))) or e.get("hoja", ""), "columnas": []})
         hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": f[3][0] if f and f[3][0] in (2, 3, 4, 5) else 9, "formato": 0, "hoja": h - 1,
                                  "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), lugares.get((l, h), par.get((l, h))), c), ""), "datos": v})
+    if enlaces:
+        avisos.append(f"{len(enlaces)} hojas tienen tablas de resultados de Origin que solo enlazan a otras hojas, esas columnas se omiten")
     if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
         avisos.append(f"{n} celdas tenían una fórmula sin su resultado, se calcularon aquí")
     sitio = {(l["nombre"], h): i for l in libros.values() for i, h in enumerate(l["hojas"], 1)}

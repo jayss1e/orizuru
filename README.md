@@ -2,14 +2,14 @@
 
 *[English](README.en.md)*
 
-Convierte proyectos de Origin (`.opj`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos.
+Convierte proyectos de Origin (`.opj` y `.opju`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos.
 
 ![Vista previa de una gráfica](capturas/grafica.png)
 
 ## Qué hace
 
-- **Datos:** `xlsx`, `csv`, `txt`, `tsv`, `dat` y `json`, con nombres, unidades y fórmulas de las columnas.
-- **Gráficas:** `pdf`, `png`, `svg` y `tex`, con ejes, leyendas, textos, varias capas y doble eje.
+- **Datos:** `xlsx`, `csv`, `txt`, `tsv`, `dat` y `json`, con nombres, unidades, fechas y fórmulas de las columnas. También matrices, notas y el registro de resultados.
+- **Gráficas:** `pdf`, `png`, `svg` y `tex`, con ejes, leyendas, textos, varias capas, doble eje, mapas de color, contornos y diagramas de caja.
 - **Vista previa real:** la ventana enseña los archivos que se van a crear, con su contenido y su tamaño. Las gráficas que ves son las mismas que se guardan.
 - **Curvas grandes:** LaTeX recibe solo los puntos que cambian el dibujo. Los archivos de datos siempre llevan todos.
 
@@ -70,12 +70,13 @@ El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conver
 
 ## Límites
 
-- De los `.opju`, el formato nuevo, lee las hojas y las gráficas. Las matrices y notas todavía no. Es experimental, así que conviene revisar los datos. Si algo no sale, [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardar el archivo como `.opj`.
-- Las gráficas 3D, los mapas de color, los contornos y los diagramas de caja se omiten, con un aviso.
+- El formato `.opju` no está documentado y se descifró comparando archivos. Se ha probado con 447 archivos públicos, pero conviene revisar los datos. Si algo no sale, [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardar el archivo como `.opj`.
+- Las gráficas 3D, polares y ternarias se omiten, con un aviso. En los `.opj` también los diagramas de caja.
 - Los puntos con un color distinto cada uno salen de un solo color, y el relleno entre dos curvas no sale. Casi siempre se avisa.
 - Los cortes de eje, las flechas y las figuras sueltas no salen, y por ahora no se avisa.
-- Las curvas apiladas salen sin el desfase que les pone Origin. El aviso depende de una estimación y puede faltar.
-- Las fechas salen como el número interno de Origin, con un aviso.
+- Las curvas apiladas salen sin el desfase que les pone Origin. Casi siempre se avisa.
+- En los `.opj` algunas curvas usan solo una parte de sus renglones, y aquí salen completas. En los `.opju` sí se respeta.
+- Algunas columnas de fechas de los `.opj` todavía salen como el número interno de Origin.
 - Las escalas recíproca, de probabilidad y logit salen lineales, con un aviso.
 - En nubes de más de 5000 puntos la gráfica se simplifica y se avisa cuánto.
 

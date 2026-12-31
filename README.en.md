@@ -2,14 +2,14 @@
 
 *[Español](README.md)*
 
-Converts Origin projects (`.opj`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in Spanish for now.
+Converts Origin projects (`.opj` and `.opju`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in Spanish for now.
 
 ![Graph preview](capturas/grafica.png)
 
 ## Features
 
-- **Data:** `xlsx`, `csv`, `txt`, `tsv`, `dat` and `json`, with column names, units and formulas.
-- **Graphs:** `pdf`, `png`, `svg` and `tex`, with axes, legends, text labels, multiple layers and double axes.
+- **Data:** `xlsx`, `csv`, `txt`, `tsv`, `dat` and `json`, with column names, units, dates and formulas. Matrices, notes and the results log are included too.
+- **Graphs:** `pdf`, `png`, `svg` and `tex`, with axes, legends, text labels, multiple layers, double axes, colour maps, contours and box charts.
 - **Real preview:** the window shows the files that will be created, with their content and size. The graphs you see are the ones that get saved.
 - **Large curves:** LaTeX only receives the points that change the drawing. Data files always contain all of them.
 
@@ -49,12 +49,13 @@ Output goes to `data_convertido/`. Earlier conversions are never overwritten.
 
 ## Limitations
 
-- For `.opju` files, worksheets and graphs are read. Matrices and notes are not read yet. This is experimental, so check your data. If something is missing, the free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`.
-- 3D graphs, colour maps, contours and box charts are skipped, with a warning.
+- The `.opju` format is undocumented and was worked out by comparing files. It has been tested with 447 public files, but check your data. If something is missing, the free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`.
+- 3D, polar and ternary graphs are skipped, with a warning. So are box charts in `.opj` files.
 - Points coloured one by one are drawn in a single colour, and fills between two curves are left out, usually with a warning.
 - Axis breaks, arrows and loose shapes are left out, for now without a warning.
-- Stacked curves lose the offset Origin applies. The warning relies on a heuristic and may be missing.
-- Dates are written as Origin's internal number, with a warning.
+- Stacked curves lose the offset Origin applies, usually with a warning.
+- In `.opj` files, a curve that uses only some of its rows is drawn with all of them. In `.opju` files the range is respected.
+- Some date columns in `.opj` files are still written as Origin's internal number.
 - Reciprocal, probability and logit scales are drawn as linear, with a warning.
 - Scatter plots with more than 5000 points are simplified, and the warning says by how much.
 
