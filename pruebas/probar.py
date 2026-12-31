@@ -71,6 +71,15 @@ class Pruebas(unittest.TestCase):
         peor = max(min(dist((x * 29, (y + 1) * 118), a, b) for a, b in zip(pt, pt[1:])) for x, y in pares)
         self.assertLessEqual(peor, 2 * eps)
 
+    def test_aligerar_rodea_la_esquina(self):
+        """Una curva que sale por abajo y vuelve por la derecha no debe cruzar el dibujo."""
+        pares = [(i / 10, -3.) for i in range(121)] + [(12., -3 + i / 10) for i in range(80)] + [(12 - i / 10, 5.) for i in range(121)]
+        sal, _ = motor.aligerar(pares, [(1, 10, False), (0, 10, False)], (290, 236), True)
+        for (x0, y0), (x1, y1) in zip(sal, sal[1:]):
+            for i in range(101):
+                x, y = x0 + (x1 - x0) * i / 100, y0 + (y1 - y0) * i / 100
+                self.assertTrue(not (1 < x < 10 and 0 < y < 10) or abs(y - 5) < .1, (x, y))
+
     @unittest.skipUnless(HAY_LATEX, "sin LaTeX")
     def test_graficas(self):
         for f in ("data+graph-7.0.opj", "reciprocal-scale-x.opj"):

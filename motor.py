@@ -307,9 +307,18 @@ def aligerar(pares, ejes, medida, linea):
             eps *= 1.1 if len(sal) < 2 * LIMITE else 1.5
     limpios = []
     for t in tramos:
-        z = [zona(p) for p, _ in t]
-        limpios.append([q for i, q in enumerate(t) if i in (0, len(t) - 1) or not any(
-            z[i][e] and z[i - 1][e] == z[i][e] == z[i + 1][e] for e in (0, 1))])
+        lados = [{(e, v) for e, v in enumerate(zona(p)) if v} for p, _ in t]
+        queda, comun, espera = [t[0]], lados[0], None  # comun: lados en que caen todos desde el último que se quedó
+        for q, l in zip(t[1:], lados[1:]):
+            if not comun & l and espera:  # aquí se rodea una esquina, sin este punto la recta cruzaría el dibujo
+                queda.append(espera[0])
+                comun, espera = espera[1], None
+            if comun & l:
+                comun, espera = comun & l, (q, l)
+            else:
+                queda.append(q)
+                comun, espera = l, None
+        limpios.append(queda + ([espera[0]] if espera else []))
     eps = .02
     while True:
         sal = []
