@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Lee las hojas de los .opju, el formato de Origin desde la versión 2018.
+"""Lee las hojas y las gráficas de los .opju, el formato de Origin desde la versión 2018.
 
 La forma en que van comprimidos los números se tomó de las notas de origin_data_rescue, de I. Radulov (licencia MIT),
 https://github.com/iliya-radulov/origin_data_rescue. Las celdas de texto y las fichas de columna se descifraron
-comparando archivos públicos con las miniaturas que Origin guarda en ellos."""
+comparando archivos públicos con las miniaturas que Origin guarda en ellos. Las gráficas usan las estructuras del .opj, descritas en liborigin."""
+import ast
+import operator
 import re
 import struct
 
@@ -78,8 +80,8 @@ class Texto(int):
     """Lugar de una celda de texto dentro del bloque de textos de la columna."""
 
 
-def tramo_texto(b, p, tope):
-    """Lugares de texto, donde 0 es una celda vacía. Misma idea: par repite, impar enumera."""
+def tramo_texto(b, p, tope, junto=False):
+    """Lugares de texto, donde 0 es una celda vacía. Misma idea: par repite, impar enumera. Si va junto, ahí mismo está cada texto tras su largo."""
     largo, p = entero(b, p)
     n = (largo + 1) // 2 or 1
     if n > tope:
@@ -87,7 +89,13 @@ def tramo_texto(b, p, tope):
     v = []
     for _ in range(n if largo % 2 else 1):
         x, p = entero(b, p)
-        v.append(Texto(x) if x else None)
+        if junto:
+            if x > 1 << 16 or p + x > len(b):
+                raise NoEntendido("texto demasiado largo")
+            v.append(b[p:p + x].decode("utf-8", "replace") or None)
+            p += x
+        else:
+            v.append(Texto(x) if x else None)
     return (v if largo % 2 else v * n), p
 
 
@@ -133,7 +141,7 @@ def columna(b, ini, fin):
     if not p:
         raise NoEntendido("sin registro")
     try:
-        categorias = b[p - 1] == 0x98
+        categorias, junto = b[p - 1] == 0x98, b[p - 1] == 0x9B
         p += 1 if b[p] == 0 else 26
         tipo = b[p]
         if tipo not in (4, 5):
@@ -164,7 +172,7 @@ def columna(b, ini, fin):
             if n > filas - len(sale):
                 raise NoEntendido("más valores que filas")
             while len(van) < n:
-                x, p = (tramo_texto if clase else tramo)(b, p, n)
+                x, p = tramo_texto(b, p, n, junto) if clase else tramo(b, p, n)
                 van += x
             if len(van) != n:
                 raise NoEntendido("el grupo no suma")
@@ -286,8 +294,8 @@ def rotulo(b, p, fin):
 
 def fichas(b, libros):
     """{(libro, hoja, letra): (tipo, rótulo)} y {(libro, hoja): nombre}."""
-    vent = sorted((m.start(1), l) for l in libros
-                  for m in re.finditer(rb"\x80.{1,4}?\0\0(" + re.escape(l.encode()) + rb")(?![A-Za-z0-9_@])", b, re.S))
+    vent = sorted((m.start(1), l) for l in libros  # el nombre puede diferir en mayúsculas
+                  for m in re.finditer(rb"\x80.{1,4}?\0\0(" + re.escape(l.encode()) + rb")(?![A-Za-z0-9_@])", b, re.S | re.I))
     cols, hojas = {}, {}
     for i, (ini, l) in enumerate(vent):
         fin = vent[i + 1][0] if i + 1 < len(vent) else len(b)
@@ -344,6 +352,193 @@ def emparejar(datos, cols):
     return res
 
 
+# ---------- gráficas ----------
+# Son las estructuras del .opj (ventana, capa, rótulo, curva, eje), cada una en un bloque 80, largo y contenido sin sus ceros.
+# Qué hay en cada lugar de ellas se tomó de liborigin.
+NOMBRE_VENTANA = re.compile(rb"\0\0([A-Za-z][A-Za-z0-9_]{0,23})\0")
+NOMBRE_ROTULO = re.compile(rb"[A-Za-z_&0-9][\x20-\x7e]*\0")
+
+
+def bloque(b, p):
+    """(contenido, posición donde acaba) del bloque que empieza en p, o None si ahí no hay uno."""
+    try:
+        n, p = entero(b, p + 1)
+        fin, sale = p + n, bytearray()
+        if not 2 < n < 5000 or fin > len(b):
+            return None
+        while p < fin:
+            c = b[p]
+            p += 1
+            if c == 0:
+                return None
+            if c < 0x80:
+                sale += b[p:p + c]
+                p += c
+            elif c < 0xC0:
+                sale += bytes(c - 0x80 + 3)
+            else:
+                sale += b[p:p + 1] * (c - 0xC0 + 3)
+                p += 1
+        return (bytes(sale), p) if p == fin else None
+    except (NoEntendido, IndexError):
+        return None
+
+
+def bloques(b, p):
+    """Va dando (qué es, contenido, posición donde acaba) de los bloques que se reconocen por su tamaño y forma."""
+    while (p := b.find(b"\x80", p)) >= 0:
+        r, fin = bloque(b, p) or (b"", 0)
+        n, que = len(r), ""
+        if 190 < n < 300 and NOMBRE_VENTANA.match(r):
+            que = "ventana"
+        elif 350 < n < 460 and 0x0A in (b[p - 1], b[p - 1] or b[p - 2]):
+            que = "capa"
+        elif 125 < n < 200 and NOMBRE_ROTULO.match(r, 0x46):
+            que = "rotulo"
+        elif 500 < n < 600:
+            que = {0x10: "columna", 0x11: "eje"}.get(r[0], "curva")
+        if que:
+            yield que, r, fin
+        p = fin if que else p + 1
+
+
+def contenido(b, p):
+    """Lo que sigue a un rótulo: 80 sin ceros, 81 comprimido con LZ4, o su largo y tal cual."""
+    try:
+        if b[p] == 0x80 and (r := bloque(b, p)):
+            return r[0]
+        if b[p] == 0x81:
+            largo, q = entero(b, p + 1)
+            n, q = entero(b, q)
+            if n <= largo < 1 << 20 and q + n <= len(b):
+                try:
+                    return lz4(b, q, q + n, largo)
+                except (NoEntendido, IndexError):
+                    pass
+        n, q = entero(b, p)
+        return b[q:q + n]
+    except (NoEntendido, IndexError):
+        return b""
+
+
+def cadena(r, p=0, n=None):
+    return r[p:None if n is None else p + n].split(b"\0")[0].decode("utf-8", "replace")
+
+
+def tinta(r, p):
+    a, z, c, d = r[p:p + 4] if len(r) >= p + 4 else (0, 0, 0, 0)
+    if d == 1:
+        return {"tipo": 3, "regular": 0, "rgb": [a, z, c]}
+    if d == 0 and a >= 0x64:
+        return {"tipo": 5, "regular": 0}
+    if d == 0x20:
+        return {"tipo": 4, "regular": 0}
+    if d == 0xFF and a in (0xFC, 0xF7):
+        return {"tipo": 0 if a == 0xFC else 1, "regular": 0}
+    return {"tipo": 2, "regular": a}
+
+
+def real(r, p):
+    v = struct.unpack_from("<d", r, p)[0]
+    return v if abs(v) < 1e300 and v != FALTA else None
+
+
+def corto(r, p):
+    return struct.unpack_from("<H", r, p)[0]
+
+
+EN_3D = {101, 103, 183, 184, 185, 210, 211, 212, 236, 237, 238, 239, 240, 241, 242}
+
+
+def rotular(capa, r, uno, dos):
+    """Pone en la capa un rótulo: título de eje, leyenda, texto suelto o ajuste."""
+    n, texto, rect = cadena(r, 0x46, 41), cadena(dos), list(struct.unpack_from("<4h", r, 3))
+    oculto = r[0x28] & 0x10
+    if n in ("XB", "YL"):
+        capa[n[0].lower()]["titulo"] = "" if oculto else texto
+    elif n in ("XT", "YR"):  # el eje del otro lado, vale si el normal no tiene título
+        capa["otros"][n[0].lower()] = "" if oculto else texto
+    elif n in ("OB", "OL"):  # entre cuánto se dividen los números del eje
+        capa["xy"[n == "OL"]]["factor"] = cadena(uno)
+    elif n.lower() == "legend":
+        capa["leyenda"], capa["rect_leyenda"] = texto, rect
+    elif n == "__BCO2" and len(dos) >= 0x30:
+        capa["hist"] = [real(dos, 0x10), real(dos, 0x28), real(dos, 0x20)]
+    elif n == "&0":
+        capa["cascada"] = True
+    elif n == "ZCOLORS":
+        capa["es3d"] = True
+    elif n == "SPECTRUM1":
+        capa["es3d"] = False
+    elif r[2] == 0 and texto and not oculto and len(uno) > 4 and n not in ("DelData", "ZF", "ZB", "3D"):
+        giro = struct.unpack_from("<h", uno, 2)[0] // 10
+        capa["textos"].append({"texto": texto, "rect": rect, "tam": uno[4], "giro": giro, "color": tinta(r, 0x33)})
+
+
+def graficas(b, p, donde, equis):
+    """Gráficas que hay desde p. donde: {número de columna: (libro, columna)}. equis: {número: número de su X en la hoja}."""
+    sale, g, capa = [], None, None
+    for que, r, fin in bloques(b, p):
+        if que == "ventana":
+            g, capa = {"nombre": cadena(r, 2, 25), "etiqueta": cadena(r, 0xC3), "ancho": corto(r, 0x23), "alto": corto(r, 0x25), "es3d": False, "capas": []}, None
+            sale.append(g)
+        elif not g:
+            continue
+        elif que == "capa":
+            capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
+            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "desfase": [0, 0], "hist": [None] * 3,
+                     "leyenda": "", "textos": [], "curvas": [], "otros": {}, "es3d": False, "hoja": False, "ejes": 0}
+            g["capas"].append(capa)
+        elif capa and que == "rotulo":
+            q = fin + (b[fin:fin + 1] == b"\0")
+            uno, q = b[q:q + 1] == b"\x80" and bloque(b, q) or (b"", q)
+            rotular(capa, r, uno, contenido(b, q))
+        elif capa and que == "eje":  # son seis por eje, la tercera y la quinta dicen si se ven los números
+            n, capa["ejes"] = capa["ejes"], capa["ejes"] + 1
+            if n < 12 and n % 6 in (2, 4):
+                capa["xy"[n // 6]]["etiquetas"][n % 6 // 4] = bool(r[0x26] & 0x40)
+        elif capa and que == "columna":
+            capa["hoja"] = True
+        elif capa and que == "curva":
+            ny = corto(r, 4)
+            (dy, y), (dx, x) = donde.get(ny, ("", "")), donde.get(corto(r, 0x23) or equis.get(ny), ("", ""))
+            capa["curvas"].append({"tipo": r[0x4C], "oculta": r[0x26] == 33, "datos": "T_" + dy, "datos_x": "T_" + dx if dx not in ("", dy) else "", "x": x, "y": y,
+                                   "estilo": r[0x12], "grosor": corto(r, 0x15) / 500, "color": tinta(r, 0x16A), "color_simbolo": tinta(r, 0x132), "relleno": tinta(r, 0xC2), "area": r[0x1C] == 2, "tipo_area": r[0x1E],
+                                   "borde": tinta(r, 0xD2), "grosor_borde": corto(r, 0xD0) / 500, "interior": r[0x18],
+                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500})
+    buenas = []
+    for g in sale:
+        if not g["capas"] or any([c.pop("hoja") for c in g["capas"]]):
+            continue  # es un libro
+        for c in g["capas"]:
+            del c["ejes"]
+            for e, t in c.pop("otros").items():
+                c[e]["titulo"] = c[e]["titulo"] or t
+            g["es3d"] |= c.pop("es3d") or any(cu["tipo"] in EN_3D for cu in c["curvas"])
+        buenas.append(g)
+    return buenas
+
+
+def numeros(b, p, orden):
+    """{número: clave} y {número: número de su X}. El número es su orden en el archivo, y las fichas de las hojas lo confirman o corrigen."""
+    por, libro = {n: k for n, k in enumerate(orden, 1)}, ""
+    ancla, equis = {}, {}
+    for que, r, _ in bloques(b, p):
+        if que == "ventana":
+            libro = cadena(r, 2, 25)
+        elif que == "columna":
+            ancla[corto(r, 4)], equis[corto(r, 4)] = (libro.lower(), cadena(r, 18, 12)), corto(r, 0x23)
+    if all((k := por.get(n)) and k[2] == a[1] and a[0] in ("", k[0].lower()) for n, a in ancla.items()):
+        return por, equis
+    libres, por = list(orden), {}
+    for n in sorted(ancla):
+        k = next((k for k in libres if (k[0].lower(), k[2]) == ancla[n]), None)
+        if k:
+            por[n] = k
+            libres.remove(k)
+    return por, equis
+
+
 ETIQUETAS = {0xA6: "largo", 0xA8: "unidad", 0xAA: "comentario", 0xB0: "columna", 0xC8: "libro", 0xCA: "titulo", 0xCC: "hoja"}
 TIPOS = {3: 0, 0: 1, 5: 2, 6: 3, 2: 4, 4: 5}  # los mismos números que da leer_opj
 
@@ -364,8 +559,55 @@ def etiquetas(b, p, fin):
     return sale
 
 
+CELDA = re.compile(r"\$?([A-Z]{1,3})\$?(\d+)$")
+OPERA = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
+
+
+def calcular(cols):
+    """Las celdas como =4*B1/3 se guardan sin su resultado. Calcula las de operaciones sencillas y devuelve cuántas fueron."""
+    v, sabidas = {c["nombre"]: c["datos"] for c in cols}, {}
+
+    def celda(c, i, hondo):
+        x = v[c][i]
+        if isinstance(x, str) and x.startswith("="):
+            if (c, i) not in sabidas:  # queda en None mientras se calcula, así una vuelta en círculo no sigue
+                sabidas[c, i] = None
+                sabidas[c, i] = cuenta(ast.parse(x[1:].replace("^", "**").replace("$", "").strip(), mode="eval").body, hondo + 1)
+            return sabidas[c, i]
+        return x
+
+    def cuenta(n, hondo):
+        if hondo > 40:
+            raise ValueError
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float):
+            return float(n.value)
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            x = cuenta(n.operand, hondo + 1)
+            return -x if isinstance(n.op, ast.USub) else x
+        if isinstance(n, ast.BinOp) and type(n.op) in OPERA:
+            return OPERA[type(n.op)](cuenta(n.left, hondo + 1), cuenta(n.right, hondo + 1))
+        if isinstance(n, ast.Name) and (m := CELDA.match(n.id)) and int(m[2]):
+            x = celda(m[1], int(m[2]) - 1, hondo)
+            if isinstance(x, (int, float)):
+                return x
+        raise ValueError
+    nuevas = {}
+    for c, d in v.items():
+        for i, x in enumerate(d):
+            if isinstance(x, str) and x.startswith("=") and len(x) < 500:
+                try:
+                    r = celda(c, i, 0)
+                    if isinstance(r, float) and abs(r) < 1e300:
+                        nuevas[c, i] = r
+                except (ValueError, SyntaxError, KeyError, IndexError, ArithmeticError, TypeError, RecursionError, MemoryError):
+                    pass
+    for (c, i), r in nuevas.items():
+        v[c][i] = r
+    return len(nuevas)
+
+
 def proyecto(b):
-    """Lo mismo que da leer_opj, sin gráficas. Falla si no hay ninguna columna que se entienda."""
+    """Lo mismo que da leer_opj. Falla si no hay ninguna columna que se entienda."""
     try:
         return armar(b)
     except IndexError:
@@ -373,11 +615,13 @@ def proyecto(b):
 
 
 def armar(b):
-    datos, extra, malas = {}, {}, {}
+    datos, extra, malas, orden, tras = {}, {}, {}, {}, 0
     for pos, nombre, v, motivo, p in conjuntos(b):
         l, c = nombre.rsplit("_", 1)
         c, _, h = c.partition("@")
         k = l, int(h or 1), c
+        if v is not None or motivo != "sin registro":
+            orden[k], tras = None, max(tras, p)
         if v is None:
             if motivo != "sin registro":  # eso son letras al azar que parecen un nombre
                 malas[k] = motivo
@@ -405,12 +649,24 @@ def armar(b):
         hoja = libro["hojas"].setdefault(h, {"nombre": hojas.get((l, par.get((l, h)))) or e.get("hoja", ""), "columnas": []})
         hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": 9, "formato": 0, "hoja": h - 1,
                                  "largo": largo, "unidad": unidad, "comentario": com, "formula": "", "datos": v})
+    if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
+        avisos.append(f"{n} celdas tenían una fórmula sin su resultado, se calcularon aquí")
+    sitio = {(l["nombre"], h): i for l in libros.values() for i, h in enumerate(l["hojas"], 1)}
+    num, equis = numeros(b, tras, orden)
+    donde = {n: (f"{k[0]}@{sitio[k[:2]]}" if sitio[k[:2]] > 1 else k[0], k[2]) for n, k in num.items() if k[:2] in sitio}
+    try:
+        dibujos = graficas(b, tras, donde, equis)
+    except (IndexError, struct.error):  # los datos valen aunque una gráfica venga dañada
+        dibujos = []
+        avisos.append("las gráficas están dañadas y no se pudieron leer")
     for l in libros.values():
         l["hojas"] = list(l["hojas"].values())
         if len(l["hojas"]) == 1 and re.fullmatch(r"Sheet\d+", l["hojas"][0]["nombre"]):
             l["hojas"][0]["nombre"] = ""
+    if b"_Connector" in b and (vacios := [l["nombre"] for l in libros.values() if all(len(c["datos"]) < 2 for h in l["hojas"] for c in h["columnas"])]):
+        avisos.append(f"los datos de {', '.join(vacios)} vienen de un archivo externo y Origin no los guardó en el proyecto")
     malas = [f"{l}_{c}" + (f"@{h}" if h > 1 else "") for l, h, c in malas if (l, h, c) not in datos]
     if malas:
         avisos.append(f"no se pudieron leer {len(malas)} columnas: {', '.join(malas[:8])}{'...' if len(malas) > 8 else ''}")
-    avisos.append("de los .opju todavía solo se leen las hojas, no las gráficas ni las notas")
-    return {"version": 0, "libros": list(libros.values()), "matrices": [], "funciones": [], "notas": [], "graficas": [], "registro": "", "avisos": avisos}
+    avisos.append("de los .opju todavía se leen las hojas y las gráficas, no las matrices ni las notas")
+    return {"version": 0, "libros": list(libros.values()), "matrices": [], "funciones": [], "notas": [], "graficas": dibujos, "registro": "", "avisos": avisos}

@@ -3,6 +3,7 @@
 """Pruebas del motor. Uso: python pruebas/probar.py [ruta de leer_opj]. Las de LaTeX se saltan si no está instalado."""
 import csv
 import math
+import random
 import shutil
 import sys
 import tempfile
@@ -52,12 +53,55 @@ class Pruebas(unittest.TestCase):
         self.assertTrue(any("gráficas" in x for x in d["avisos"]))
 
     def test_opju_danado(self):
-        b = (MUESTRAS / "textos-y-hojas.opju").read_bytes()
-        for n in range(0, len(b), 97):
-            try:
-                motor.leer_opju.proyecto(b[:n])
-            except ValueError:
-                pass
+        azar = random.Random(1)
+        for f in ("textos-y-hojas.opju", "puntos-y-errores.opju"):
+            b = (MUESTRAS / f).read_bytes()
+            casos = [b[:n] for n in range(0, len(b), 97)]
+            for _ in range(200):
+                x = bytearray(b)
+                for _ in range(5):
+                    x[azar.randrange(95, len(x))] = azar.randrange(256)
+                casos.append(bytes(x))
+            for x in casos:
+                try:
+                    motor.leer_opju.proyecto(x)
+                except ValueError:
+                    pass
+
+    def test_opju_grafica(self):
+        d, _, columnas = motor.cargar(MUESTRAS / "puntos-y-errores.opju", "cp1252")
+        capa = d["graficas"][0]["capas"][0]
+        self.assertEqual([(c["tipo"], c["datos"], c["x"], c["y"]) for c in capa["curvas"]], [(201, "T_Book1", "A", "B"), (motor.ERROR_Y, "T_Book1", "B", "C")])
+        self.assertEqual((capa["y"]["min"], capa["y"]["max"]), (-1, 101))
+        tex, avisos = motor.dibujar(d["graficas"][0], self.tmp, columnas)
+        self.assertEqual(avisos, [])
+        self.assertIn("error bars/y explicit", tex.read_text())
+        self.assertEqual((self.tmp / "curva_1_1.dat").read_text().split("\n")[:3], ["x y ex ey", "1.0 100.0 0 0.0", "0.5 49.4 0 3.8561"])
+
+    def test_apiladas(self):
+        d, _, columnas = motor.cargar(MUESTRAS / "puntos-y-errores.opju", "cp1252")
+        curvas = d["graficas"][0]["capas"][0]["curvas"]
+        for c in curvas:
+            c.update(tipo=motor.COLUMNAS, x="A")
+        motor.dibujar(d["graficas"][0], self.tmp, columnas)
+        altura = lambda k: float((self.tmp / f"curva_1_{k}.dat").read_text().split("\n")[2].split()[1])
+        self.assertAlmostEqual(altura(1), 49.4)
+        self.assertAlmostEqual(altura(2), 49.4 + 3.8561)
+
+    def test_categorias(self):
+        self.assertEqual(motor.posiciones(["a", "b"], [5, 6], {"min": .5, "max": 2.5})[0], [1, 2])
+
+    def test_celdas_con_formula(self):
+        cols = [{"nombre": "A", "datos": [2.0, "=A1^2", "=A4", "=A3", "=sin(A1)"]}, {"nombre": "B", "datos": ["=-A2/(1+$A$1*0.5)", "=A9", "=1/0"]}]
+        self.assertEqual(motor.leer_opju.calcular(cols), 2)
+        self.assertEqual(cols[0]["datos"], [2.0, 4.0, "=A4", "=A3", "=sin(A1)"])
+        self.assertEqual(cols[1]["datos"], [-2.0, "=A9", "=1/0"])
+
+    def test_acotar(self):
+        """Una recta que se va lejísimos se corta sin cambiar su inclinación."""
+        ejes = [(0, 1, False), (0, 1, False)]
+        self.assertEqual(motor.acotar([(0, 0), (1, 1e6)], ejes, True), [(0, 0), (1.1e-5, 11)])
+        self.assertEqual(motor.acotar([(0, 0), (1, 1e6), (1, 1)], ejes, False), [(0, 0), (None, None), (1, 1)])
 
     def test_rechaza(self):
         for contenido, dice in ((b"CPYUA 4.3380 #\n", "opju"), (b"hola", "no parece"), (b"CPYA 4.2673 552#\nbasura", "")):
@@ -91,7 +135,7 @@ class Pruebas(unittest.TestCase):
 
     @unittest.skipUnless(HAY_LATEX, "sin LaTeX")
     def test_graficas(self):
-        for f in ("data+graph-7.0.opj", "reciprocal-scale-x.opj"):
+        for f in ("data+graph-7.0.opj", "reciprocal-scale-x.opj", "puntos-y-errores.opju"):
             d, _, columnas = motor.cargar(MUESTRAS / f, "cp1252")
             hechos, avisos = motor.hacer_grafica(d["graficas"][0], self.tmp, columnas, set(motor.DE_GRAFICAS), 100)
             self.assertEqual(set(hechos), set(motor.DE_GRAFICAS))

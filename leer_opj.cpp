@@ -49,9 +49,11 @@ static void columnas(const vector<Origin::SpreadColumn>& cs) {
 static string rect(const Origin::Rect& r) {
 	return "[" + to_string(r.left) + "," + to_string(r.top) + "," + to_string(r.right) + "," + to_string(r.bottom) + "]";
 }
+static string visible(const Origin::TextBox& t) { return t.shown ? t.text : ""; }
 static void eje(const char* n, const Origin::GraphAxis& a) {
 	cout << "\"" << n << "\":{\"min\":" << num(a.min) << ",\"max\":" << num(a.max) << ",\"escala\":" << (int)a.scale
-	     << ",\"titulo\":" << txt(a.formatAxis[0].label.text) << "}";
+	     << ",\"paso\":" << num(a.step) << ",\"etiquetas\":[" << (a.tickAxis[0].showMajorLabels ? "true" : "false") << "," << (a.tickAxis[1].showMajorLabels ? "true" : "false")
+	     << "],\"factor\":" << txt(a.formatAxis[0].factor) << ",\"titulo\":" << txt(visible(a.formatAxis[0].label.text.empty() || !a.formatAxis[0].label.shown ? a.formatAxis[1].label : a.formatAxis[0].label)) << "}";
 }
 int main(int argc, char** argv) {
 	if (argc != 2) { cerr << "uso: leer_opj archivo.opj\n"; return 2; }
@@ -111,7 +113,9 @@ int main(int argc, char** argv) {
 				cout << (c ? "," : "") << "{\"tipo\":" << (int)C.type << ",\"oculta\":" << (C.hidden ? "true" : "false")
 				     << ",\"datos\":" << txt(C.dataName) << ",\"datos_x\":" << txt(C.xDataName) << ",\"x\":" << txt(C.xColumnName) << ",\"y\":" << txt(C.yColumnName)
 				     << ",\"estilo\":" << (int)C.lineStyle << ",\"grosor\":" << num(C.lineWidth) << ",\"color\":" << color(C.lineColor)
-				     << ",\"color_simbolo\":" << color(C.symbolColor) << ",\"simbolo\":" << (int)C.symbolShape << ",\"tam\":" << num(C.symbolSize) << "}";
+				     << ",\"color_simbolo\":" << color(C.symbolColor) << ",\"relleno\":" << color(C.fillAreaColor) << ",\"area\":" << (C.fillArea ? "true" : "false")
+				     << ",\"tipo_area\":" << (int)C.fillAreaType << ",\"borde\":" << color(C.fillAreaPatternBorderColor) << ",\"grosor_borde\":" << num(C.fillAreaPatternBorderWidth)
+				     << ",\"interior\":" << (int)C.symbolInterior << ",\"simbolo\":" << (int)C.symbolShape << ",\"tam\":" << num(C.symbolSize) << "}";
 			}
 			cout << "]}";
 		}

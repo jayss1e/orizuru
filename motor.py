@@ -42,6 +42,15 @@ TEX = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "%": r"\%", "&": r"\&"
        "^": r"\^{}", "~": r"\textasciitilde{}", "°": r"$^\circ$", "²": r"$^2$", "³": r"$^3$", "¹": r"$^1$", "±": r"$\pm$",
        "·": r"$\cdot$", "×": r"$\times$", "µ": r"$\mu$", "Å": r"\AA{}"}
 TEX |= {u: f"$\\{t}$" for u, t in GRIEGAS.values()}
+TEX |= {"▲": r"$\triangle$", "△": r"$\triangle$", "∆": r"$\Delta$", "Ω": r"$\Omega$", "−": "$-$", "≤": r"$\leq$", "≥": r"$\geq$", "≈": r"$\approx$",
+        "∞": r"$\infty$", "→": r"$\to$", "←": r"$\leftarrow$", "⋅": r"$\cdot$", "∙": r"$\cdot$", "•": r"$\bullet$", "∂": r"$\partial$", "′": "$'$", "″": "$''$",
+        "ϕ": r"$\phi$", "ℏ": r"$\hbar$", "∝": r"$\propto$", "√": r"$\surd$", "\xa0": "~"}
+TEX |= {chr(0x2080 + n): f"$_{n}$" for n in range(10)} | {chr(0x2070 + n): f"$^{n}$" for n in (0, *range(4, 10))} | {"⁻": "$^-$", "⁺": "$^+$", "₋": "$_-$", "₊": "$_+$"}
+
+
+def en_tex(c):
+    """Un signo que LaTeX no conoce sale como ? en lugar de echar a perder toda la gráfica."""
+    return TEX.get(c) or (c if ord(c) < 0x180 or c in "–—‘’“”„…€™" else "?")
 
 
 def cierre(s, i):
@@ -61,7 +70,15 @@ def texto(s, tex=False, griega=False):
         if m and (m[1] == "x" or m[2].isdigit()):
             n = int(m[2], 16 if m[1] == "x" else 10)
             c = chr(n) if m[1] == "x" and 31 < n < 0x110000 else bytes([n & 255]).decode("cp1252", "replace")
-            out.append(TEX.get(c, c) if tex else c)
+            out.append(en_tex(c) if tex else c)
+            i += m.end()
+            continue
+        m = re.match(r"\\l\(\s*O\b([^)]*)\)", s[i:])
+        if m:  # una muestra de línea o de símbolo puesta a mano entre el texto
+            if tex:
+                tinte = re.search(r"(?:Edge|Line)Color:#([0-9A-Fa-f]{6})", m[1])
+                muestra = r"\rule[.5ex]{1.8em}{1pt}" if "Style:L" in m[1] else r"$\circ$" if "Interior:Open" in m[1] else r"$\bullet$"
+                out.append(f"\\textcolor[HTML]{{{tinte[1].upper()}}}{{{muestra}}}" if tinte else muestra)
             i += m.end()
             continue
         m = re.match(r"\\([a-zA-Z+\-=]\d*|f:[^(]*|c\d+|p\d+)\(", s[i:])
@@ -82,7 +99,7 @@ def texto(s, tex=False, griega=False):
         if griega and c in GRIEGAS:
             out.append(f"$\\{GRIEGAS[c][1]}$" if tex else GRIEGAS[c][0])
         else:
-            out.append(TEX.get(c, c) if tex else c)
+            out.append(en_tex(c) if tex else c)
         i += 1
     return "".join(out)
 
@@ -246,7 +263,11 @@ COLORES = ["000000", "FF0000", "00FF00", "0000FF", "00FFFF", "FF00FF", "FFFF00",
 LINEAS = ["solid", "dashed", "dotted", "dashdotted", "dashdotdotted", "densely dashed", "densely dotted", "densely dashdotted"]
 MARCAS = {1: "square*", 2: "*", 3: "triangle*", 4: "triangle*, mark options={rotate=180}", 5: "diamond*", 6: "+", 7: "x", 8: "asterisk"}
 LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA = 200, 201, 202, 203, 204, 215, 219
+COLUMNAS, BARRAS, ERROR_Y, ERROR_X = 213, 216, 231, 233  # las dos primeras van apiladas
 ANCHO = 15  # cm que ocupa la página de Origin
+
+
+RAROS = {1: "forma no reconocida", 206: "diagrama de caja", 243: "mapa de color o contornos"}
 
 
 def color(c, k):
@@ -261,6 +282,25 @@ def color(c, k):
 
 def es_num(v):
     return isinstance(v, (int, float))
+
+
+def tiene_color(c):
+    return "rgb" in c or c["tipo"] == 2
+
+
+def posiciones(x, y, eje):
+    """(valores de X, rótulos o None). Si X es texto, o Origin lo trata como categorías, el lugar es el número de fila."""
+    lim, n = [v for v in (eje["min"], eje["max"]) if v is not None], max(len(x), len(y))
+    nums = [v for v in x if es_num(v)]
+    if nums and (len(lim) < 2 or any(min(lim) <= v <= max(lim) for v in nums) or not any(min(lim) <= k <= max(lim) for k in range(1, n + 1))):
+        return x, None
+    return list(range(1, n + 1)), [f"{v:g}" if es_num(v) else v or "" for v in x[:n]] if any(v not in (None, "") for v in x) else None
+
+
+def nombre_leyenda(col):
+    """En la leyenda Origin pone el comentario de la columna, y si no hay, su nombre."""
+    c = next((p for p in col["comentario"].replace("\r", "").split("\n") if p.strip()), "")
+    return texto(" ".join(c.split()), True) if c else titulo(col, True)
 
 
 def histograma(datos, capa):
@@ -287,6 +327,45 @@ def parece_apilada(capa, curvas):
         return False
     v = [b for c in curvas.values() for a, b in zip(c["x"]["datos"], c["y"]["datos"]) if es_num(a) and es_num(b) and x0 <= a <= x1]
     return bool(v) and max(v) - min(v) < .3 * abs(y1 - y0)
+
+
+def acotar(pares, ejes, linea):
+    """LaTeX no puede con puntos lejísimos del dibujo. Corta ahí las rectas que salen, sin cambiar lo que se ve."""
+    for e in (0, 1):
+        a, b, log = ejes[e]
+        if log or None in (a, b) or a == b:
+            continue
+        lo, hi = min(a, b) - 10 * abs(b - a), max(a, b) + 10 * abs(b - a)
+        if all(not es_num(p[e]) or lo <= p[e] <= hi for p in pares):
+            continue
+
+        def corte(d, f):  # d está dentro y f fuera
+            tope = hi if f[e] > hi else lo
+            q = [d[0] + (f[0] - d[0]) * (tope - d[e]) / (f[e] - d[e]), d[1] + (f[1] - d[1]) * (tope - d[e]) / (f[e] - d[e])]
+            q[e] = tope
+            return tuple(q)
+        sal, previo = [], None
+        for p in pares:
+            if not (es_num(p[0]) and es_num(p[1])):
+                p, bien = None, False
+            else:
+                bien = lo <= p[e] <= hi
+            if linea and p and previo:
+                antes = lo <= previo[e] <= hi
+                if bien and not antes:
+                    sal.append(corte(p, previo))
+                elif antes and not bien:
+                    sal.append(corte(previo, p))
+                elif not bien and (previo[e] > hi) != (p[e] > hi):  # cruza todo el dibujo de un salto
+                    medio = [previo[k] + (p[k] - previo[k]) * (((a + b) / 2 - previo[e]) / (p[e] - previo[e])) for k in (0, 1)]
+                    sal += [corte(medio, previo), corte(medio, p)]
+            if bien:
+                sal.append(p)
+            elif sal and sal[-1] != (None, None) and (not linea or not p or not previo or not lo <= previo[e] <= hi):
+                sal.append((None, None))
+            previo = p
+        pares = sal
+    return pares
 
 
 LIMITE = 5000  # puntos por curva, con más LaTeX puede quedarse sin memoria
@@ -415,18 +494,38 @@ def dibujar(g, dir_, columnas, completa=False):
             if cu["oculta"]:
                 continue
             libro = re.sub(r"^[A-Z]_", "", cu["datos"])
-            x, y, t = columnas.get((libro, cu["x"])), columnas.get((libro, cu["y"])), cu["tipo"]
-            if t not in (LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA) or not y or not (x or t == HISTOGRAMA):
-                avisos.append(f"curva {k} de la capa {nc} omitida (tipo {t}, {libro or '?'} {cu['x']}/{cu['y']})")
+            libro_x = re.sub(r"^[A-Z]_", "", cu["datos_x"]) or libro  # X puede venir de otra hoja
+            x, y, t = columnas.get((libro_x, cu["x"])), columnas.get((libro, cu["y"])), cu["tipo"]
+            if t in (ERROR_Y, ERROR_X):  # va sobre la curva que dibuja esa columna, y su X es la columna de la curva
+                de = [c for (n, _), c in curvas.items() if n == nc and c["y"] is x and x]
+                if de and y:
+                    de[-1]["error"]["yx"[t == ERROR_X]] = y["datos"]
+                    if tiene_color(cu["color"]):
+                        de[-1]["tinte"] = color(cu["color"], k - 1)
+                    continue
+            if t not in (LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA, COLUMNAS, BARRAS) or not y or not (x or t == HISTOGRAMA):
+                avisos.append(f"curva {k} de la capa {nc} omitida ({RAROS.get(t, f'tipo {t}')}, {libro or '?'} {cu['x']}/{cu['y']})")
                 continue
             c = color(cu["color_simbolo"] if t == PUNTOS else cu["color"], k - 1)
-            marca = f"mark={MARCAS.get(cu['simbolo'], '*')}, mark size={(cu['tam'] or 6) / 4:g}pt"
+            forma, _, giro = MARCAS.get(cu["simbolo"], "*").partition(", mark options=")
+            signo = c if t == PUNTOS or not tiene_color(cu["color_simbolo"]) else color(cu["color_simbolo"], k - 1)
+            pinta = f"solid, draw={signo}, fill={'white' if cu['interior'] == 1 else signo}"
+            marca = f"mark={forma}, mark size={(cu['tam'] or 6) / 4:g}pt, mark options={{{', '.join(filter(None, [giro.strip('{}'), pinta]))}}}"
+            dentro = color(cu["relleno"], k - 1) if tiene_color(cu["relleno"]) else None
             trazo = f"{LINEAS[cu['estilo']] if cu['estilo'] < 8 else 'solid'}, line width={max(cu['grosor'] or .5, .5) / 2:g}pt"
             est = {LINEA: f"{trazo}, no marks", PUNTOS: f"only marks, {marca}", AMBOS: f"{trazo}, {marca}",
-                   AREA: f"{trazo}, no marks, fill={c}, fill opacity=0.4"}.get(t, f"no marks, fill={c}, fill opacity=0.5")
-            curvas[nc, k] = {"x": x, "y": y, "t": t, "est": f"color={c}, {est}"}
+                   AREA: f"{trazo}, no marks, fill={dentro or c}, fill opacity=0.4"}.get(t, f"no marks, fill={dentro}" if dentro else f"no marks, fill={c}, fill opacity=0.5")
+            if t == LINEA and cu["area"] and cu["tipo_area"] < 0x20:
+                t, est = AREA, f"{trazo}, no marks, fill={dentro or c}, fill opacity=0.4"
+            elif cu["area"] and t == LINEA:
+                avisos.append(f"la curva {k} va rellena hasta otra curva, aquí sale sin relleno")
+            if t in (COLUMNA, BARRA, COLUMNAS, BARRAS, HISTOGRAMA) and dentro and tiene_color(cu["borde"]):
+                c, est = color(cu["borde"], 0), f"{est}, line width={max(min(cu['grosor_borde'] or .5, 3), .2) / 2:g}pt"
+            if any(q["tipo"] in (4, 5) for q in ((cu["relleno"],) if t in (COLUMNA, BARRA) else (cu["color_simbolo"],) if t in (PUNTOS, AMBOS) else ())):
+                avisos.append(f"la curva {k} tiene un color por punto, aquí sale de un solo color")
+            curvas[nc, k] = {"x": x, "y": y, "t": t, "est": f"color={c}, {est}", "error": {}, "tinte": signo}
     if not curvas:
-        return None, avisos or ["no tiene curvas"]
+        return None, resumir(avisos) or ["no tiene curvas"]
     vistos = []
     for nc, capa in enumerate(g["capas"], 1):
         mias = {k: c for (n, k), c in curvas.items() if n == nc}
@@ -438,11 +537,11 @@ def dibujar(g, dir_, columnas, completa=False):
         if not mias:
             continue
         prim = next(iter(mias.values()))
-        girada = prim["t"] == BARRA  # en las barras horizontales Origin intercambia los ejes
+        girada = prim["t"] in (BARRA, BARRAS)  # en las barras horizontales Origin intercambia los ejes
         # 2) datos y curvas
-        plots, barras = [], [k for k, c in mias.items() if c["t"] in (COLUMNA, BARRA)]
+        plots, barras, rotulos, suma = [], [k for k, c in mias.items() if c["t"] in (COLUMNA, BARRA)], None, {}
         for k, c in mias.items():
-            y, est = c["y"]["datos"], c["est"]
+            y, est, error = c["y"]["datos"], c["est"], None
             if c["t"] == HISTOGRAMA:
                 if not any(map(es_num, y)):
                     avisos.append(f"histograma sin datos numéricos en la capa {nc}")
@@ -450,29 +549,61 @@ def dibujar(g, dir_, columnas, completa=False):
                 pares, w = histograma(y, capa)
                 est = f"ybar, bar width={w!r}, {est}"
             else:
-                pares = list(zip(c["x"]["datos"], y))
+                lugar, letreros = posiciones(c["x"]["datos"], y, capa["x"])
+                rotulos = rotulos or letreros
+                pares = list(zip(lugar, y))
+                if c["error"]:
+                    error = {e: [v if es_num(v) else 0 for v in d] for e, d in c["error"].items()}
+                    est += "".join(f", error bars/{e} dir=both, error bars/{e} explicit" for e in (error if not girada else ("yx"[e == "y"] for e in error))) + f", error bars/error bar style={{solid, draw={c['tinte']}}}"
+                if c["t"] in (COLUMNAS, BARRAS):  # cada una se dibuja desde cero y las primeras quedan encima
+                    for i, (a, v) in enumerate(pares):
+                        if es_num(a) and es_num(v):
+                            suma[a] = suma.get(a, 0) + v
+                            pares[i] = a, suma[a]
+                    xs = sorted({a for a, _ in pares if es_num(a)})
+                    w = .7 * min((q - p for p, q in zip(xs, xs[1:])), default=1)
+                    est = f"{'xbar' if girada else 'ybar'}, bar width={w!r}, bar shift=0pt, {est}"
                 if k in barras:
                     xs = sorted({a for a, _ in pares if es_num(a)})
                     w = .8 * min((q - p for p, q in zip(xs, xs[1:])), default=1) / len(barras)
                     d = (barras.index(k) - (len(barras) - 1) / 2) * w
                     pares = [(a + d, v) if es_num(a) else (a, v) for a, v in pares]
-                    est = f"{'xbar' if girada else 'ybar'}, bar width={w!r}, {est}"
-            if c["t"] in (LINEA, PUNTOS, AMBOS, AREA) and (not completa or len(pares) > LIMITE):
-                ejes = [(capa[e]["min"], capa[e]["max"], capa[e]["escala"] in (1, 7, 8)) for e in "xy"]
+                    est = f"{'xbar' if girada else 'ybar'}, bar width={w!r}, bar shift=0pt, {est}"
+            ejes = [(capa[e]["min"], capa[e]["max"], capa[e]["escala"] in (1, 7, 8)) for e in "xy"]
+            if error:  # LaTeX tampoco puede con barras de error kilométricas
+                for e, (a, b_, log), i in (("x", ejes[0], 0), ("y", ejes[1], 1)):
+                    if log or None in (a, b_) or a == b_:
+                        continue
+                    tope = 10 * abs(b_ - a)
+                    if e in error:
+                        error[e] = [max(-tope, min(tope, v)) for v in error[e]]
+                    lejos = [es_num(p[i]) and not min(a, b_) - tope <= p[i] <= max(a, b_) + tope for p in pares]
+                    if any(lejos):
+                        pares = [(None, None) if f else p for p, f in zip(pares, lejos)]
+                        if c["t"] != PUNTOS:
+                            avisos.append(f"la curva {k} tiene puntos muy lejos de los ejes, ahí se corta la línea")
+            if not error and c["t"] in (LINEA, PUNTOS, AMBOS):
+                pares = acotar(pares, ejes, c["t"] != PUNTOS)
+            if not error and c["t"] in (LINEA, PUNTOS, AMBOS, AREA) and (not completa or len(pares) > LIMITE):
                 antes = len(pares)
-                pares, error = aligerar(pares, ejes, ((r - l) * esc * 28.45, (b - t) * esc * 28.45), c["t"] in (LINEA, AREA))
+                pares, desvio = aligerar(pares, ejes, ((r - l) * esc * 28.45, (b - t) * esc * 28.45), c["t"] in (LINEA, AREA))
                 if antes > LIMITE:
                     nota = f"  % {antes} puntos en Origin, aquí van los {len(pares)} que cambian el dibujo. Los demás están en los datos.\n"
-                    if error > .24:
-                        avisos.append(f"la curva {k} tiene {antes} puntos y se simplificó, con diferencias de hasta {error:.1f} pt")
+                    if desvio > .24:
+                        avisos.append(f"la curva {k} tiene {antes} puntos y se simplificó, con diferencias de hasta {desvio:.1f} pt")
                 else:
                     nota = ""
             else:
                 nota = ""
             dat = f"{nombre if completa else 'curva'}_{nc}_{k}.dat"
             with (dir_ / dat).open("w") as f:
-                f.write("x y\n" + "".join(f"{(v, a)[not girada]!r} {(a, v)[not girada]!r}\n" if es_num(a) and es_num(v) else "nan nan\n" for a, v in pares))
-            plots.append(nota + f"  \\addplot[{est}, forget plot] table {{{dat}}}{chr(92) + 'closedcycle' if c['t'] == AREA else ''};\n")
+                cola = [""] * len(pares)
+                if error:
+                    lados = [error.get(e, []) for e in "xy"][::-1 if girada else 1]
+                    cola = [" " + " ".join(repr(d[i] if i < len(d) else 0) for d in lados) for i in range(len(pares))]
+                f.write(("x y ex ey\n" if error else "x y\n") + "".join(
+                    f"{(v, a)[not girada]!r} {(a, v)[not girada]!r}{q}\n" if es_num(a) and es_num(v) else f"nan nan{' 0 0' if error else ''}\n" for (a, v), q in zip(pares, cola)))
+            plots.insert(0 if c["t"] in (COLUMNAS, BARRAS) else len(plots), nota + f"  \\addplot[{est}, forget plot] table{'[x error=ex, y error=ey]' if error else ''} {{{dat}}}{chr(92) + 'closedcycle' if c['t'] == AREA else ''};\n")
         if capa["cascada"] or parece_apilada(capa, mias):
             avisos.append("parece que en Origin las curvas van apiladas con un desfase, aquí salen con sus valores reales")
         # 3) ejes
@@ -490,6 +621,24 @@ def dibujar(g, dir_, columnas, completa=False):
             for q in "xy":
                 tit = tit.replace(f"\0{q}\0", titulo(prim[q] or prim["y"], True))
             ops.append(f"{dest}label={{{tit}}}")
+            if e == "x" and rotulos:
+                lista = ", ".join(f"{{{texto(v, True)}}}" for v in rotulos)
+                ops.append(f"{dest}tick={{1,...,{len(rotulos)}}}, {dest}ticklabels={{{lista}}}")
+            elif a["paso"] and not a["escala"] and None not in (a["min"], a["max"]) and 1 < abs((a["max"] - a["min"]) / a["paso"]) < 16:
+                ops.append(f"{dest}tick distance={abs(a['paso'])!r}")
+            if not a["escala"] and None not in (a["min"], a["max"]) and (grande := max(abs(a["min"]), abs(a["max"]))):
+                if grande < 1e-3 or grande >= 1e6:
+                    ops.append(f"{dest}ticklabel style={{/pgf/number format/sci, /pgf/number format/precision=2}}")
+                elif a["paso"]:
+                    ops.append(f"{dest}ticklabel style={{/pgf/number format/precision={min(6, max(0, math.ceil(-math.log10(abs(a['paso'])))) + 1)}}}")
+            try:
+                factor = float(a["factor"] or 0)
+            except ValueError:
+                factor = 0
+            if factor not in (0, 1) and not a["escala"] and not (e == "x" and rotulos):
+                ops.append(f"{dest}ticklabel={{\\pgfkeys{{/pgf/fpu=true}}\\pgfmathparse{{\\tick*{1 / factor:.10g}}}\\pgfmathprintnumber[precision=2]{{\\pgfmathresult}}}}")
+            if not a["etiquetas"][encima and e == "y"]:
+                ops.append(f"{dest}ticklabels={{}}" + (f", {dest}tick=\\empty" if encima else ""))
             if None not in (a["min"], a["max"]) and a["min"] != a["max"]:
                 ops.append(f"{dest}min={min(a['min'], a['max'])!r}, {dest}max={max(a['min'], a['max'])!r}" + (f", {dest} dir=reverse" if a["min"] > a["max"] else ""))
         if encima:
@@ -498,33 +647,53 @@ def dibujar(g, dir_, columnas, completa=False):
             ops.append("axis y line*=left")
         # 4) leyenda: \l(2) es la curva 2 de esta capa y \l(2.1) la curva 1 de la capa 2
         ley = []
-        for clave, tx in re.findall(r"\\l\(([\d.]+)[^)]*\)([^\r\n]*)", capa["leyenda"]):
+        con_leyenda = [capa["leyenda"]] + [tx["texto"] for tx in capa["textos"] if re.search(r"\\l\(\d", tx["texto"])]
+        for clave, tx in re.findall(r"\\l\(([\d.]+)[^)]*\)(.*?)(?=\\l\(|[\r\n]|$)", "\n".join(con_leyenda)):
             def cual(q):
                 p = [int(v) for v in q.split(".") if v]
                 return curvas.get((nc, p[0]) if len(p) == 1 else tuple(p[:2]))
             c = cual(clave)
             if not c:
                 continue
-            tx = re.sub(r"^\s*\\b\((.*)\)\s*$", r"\1", tx).strip()
-            trozos = re.split(r"%\(([\d.]+)[^)]*\)", tx)
-            tx = "".join(texto(p, True) if i % 2 == 0 else titulo((cual(p) or c)["y"], True) for i, p in enumerate(trozos))
-            forma = "area legend, " if c["t"] in (COLUMNA, BARRA, AREA, HISTOGRAMA) else ""
+            if tx.count(")") > tx.count("(") and tx.rstrip().endswith(")"):  # cierra algo que abrió antes de \l(1)
+                tx = tx.rstrip()[:-1]
+            tx = tx.strip()
+            pedidas = []  # %(1) es el nombre de la curva 1
+            tx = texto(re.sub(r"%\(([\d.]+)[^)]*\)", lambda m: pedidas.append(m[1]) or "\1", tx), True)
+            for p in pedidas:
+                tx = tx.replace("\1", nombre_leyenda((cual(p) or c)["y"]), 1)
+            forma = "area legend, " if c["t"] in (COLUMNA, BARRA, AREA, HISTOGRAMA, COLUMNAS, BARRAS) else ""
             ley.append(f"  \\addlegendimage{{{forma}{c['est']}}}\n  \\addlegendentry{{{tx}}}\n")
         if ley:
             ll, lt, lr, lb = capa["rect_leyenda"]
             ops.append("legend cell align=left, legend style={font=\\small, " + (
                 f"at={{({(ll - l) / (r - l):.3f},{(b - lt) / (b - t):.3f})}}, anchor=north west" if lr > ll else "at={(0.03,0.97)}, anchor=north west") + "}")
-        cuerpo.append("\\begin{axis}[\n  unbounded coords=jump, scaled ticks=false,\n  tick label style={/pgf/number format/fixed, /pgf/number format/precision=4},\n  "
+        cuerpo.append("\\begin{axis}[\n  unbounded coords=jump, scaled ticks=false,\n  tick label style={/pgf/number format/fixed, /pgf/number format/precision=4, /pgf/number format/1000 sep={}},\n  "
                       + ",\n  ".join(ops) + ",\n]\n" + "".join(ley + plots) + "\\end{axis}\n")
         for tx in capa["textos"]:
+            tl, tt, tr, tb = tx["rect"]
+            if tx["texto"] in con_leyenda or tr < 0 or tb < 0 or tl > (g["ancho"] or 6600) or tt > (g["alto"] or 1e9):
+                continue  # ya está en la leyenda, o quedó fuera de la página
+            giro = tx["giro"] % 360
+            px, py = (tl, tb) if 45 <= giro < 135 else (tr, tt) if 225 <= giro < 315 else (tl, tt)  # la esquina donde empieza el renglón
             lineas = [texto(q, True) for q in tx["texto"].replace("\r", "").split("\n") if q.strip()]
             if lineas:
                 pt = min(max(tx["tam"] * ANCHO / 27.94, 6), 16)
-                cuerpo.append(f"\\node[anchor=north west, inner sep=0pt, align=left, color={color(tx['color'], 0)}, rotate={tx['giro'] % 360}, font=\\fontsize{{{pt:.1f}}}{{{pt * 1.2:.1f}}}\\selectfont]"
-                              f" at ({tx['rect'][0] * esc:.3f}cm,{-tx['rect'][1] * esc:.3f}cm) {{{(chr(92) * 2).join(lineas)}}};\n")
+                cuerpo.append(f"\\node[anchor=north west, inner sep=0pt, align=left, color={color(tx['color'], 0)}, rotate={giro}, font=\\fontsize{{{pt:.1f}}}{{{pt * 1.2:.1f}}}\\selectfont]"
+                              f" at ({px * esc:.3f}cm,{-py * esc:.3f}cm) {{{(chr(92) * 2).join(lineas)}}};\n")
     tex = dir_ / f"{nombre}.tex"
     tex.write_text(PREAMBULO + "\\begin{document}\n\\begin{tikzpicture}\n" + "".join(cuerpo) + "\\end{tikzpicture}\n\\end{document}\n", encoding="utf-8")
-    return tex, avisos
+    return tex, resumir(avisos)
+
+
+def resumir(avisos):
+    """Los avisos repetidos salen una vez, y de los que solo cambian en el número de curva se muestran tres."""
+    grupos, sal = {}, []
+    for a in dict.fromkeys(avisos):
+        grupos.setdefault(re.sub(r"\d+|\(.*", "", a), []).append(a)
+    for g in grupos.values():
+        sal += g if len(g) < 5 else g[:3] + [f"y {len(g) - 3} más como la anterior"]
+    return sal
 
 
 PREAMBULO = "\\documentclass[border=4pt]{standalone}\n\\usepackage[T1]{fontenc}\n\\usepackage{lmodern, amsmath}\n\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}\n"
