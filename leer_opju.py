@@ -610,7 +610,7 @@ def graficas(b, p, donde, equis, fuentes):
             continue
         elif que == "capa":
             capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
-            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "cien": bool(r[0xFC] & 0x40), "desfase": [0, 0], "hist": [None] * 3,
+            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "desfase": [0, 0], "hist": [None] * 3,
                      "leyenda": "", "textos": [], "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
             g["capas"].append(capa)
         elif capa and que == "rotulo":
@@ -629,7 +629,7 @@ def graficas(b, p, donde, equis, fuentes):
             capa["curvas"].append({"tipo": r[0x4C], "oculta": r[0x26] == 33, "datos": "T_" + dy, "datos_x": "T_" + dx if dx not in ("", dy) else "", "x": x, "y": y,
                                    "estilo": r[0x12], "grosor": corto(r, 0x15) / 500, "color": tinta(r, 0x16A), "color_simbolo": tinta(r, 0x132), "relleno": tinta(r, 0xC2), "area": r[0x1C] == 2, "tipo_area": r[0x1E],
                                    "borde": tinta(r, 0xD2), "grosor_borde": corto(r, 0xD0) / 500, "interior": r[0x18],
-                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500, "ancho": r[0x14]})
+                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500, "ancho": r[0x14], "filas": list(struct.unpack_from("<ii", r, 7))})
             if r[0x4C] in MAPAS and (m := niveles(b, fin)):
                 z = fuentes.get(ny)
                 if isinstance(z, dict):

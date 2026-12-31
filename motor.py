@@ -382,6 +382,9 @@ def posiciones(x, y, eje):
     """(valores de X, rótulos o None). Si X es texto, o Origin lo trata como categorías, el lugar es el número de fila."""
     lim, n = [v for v in (eje["min"], eje["max"]) if v is not None], max(len(x), len(y))
     nums = [v for v in x if es_num(v)]
+    if nums and len(lim) == 2 and sorted(lim) == [.5, len(y) + .5] and any(not .5 < v < len(y) + .5 for v in nums):  # un lugar justo para cada renglón
+        nums = []
+        x = [f"{v:g}" if es_num(v) else v for v in x]
     if nums and (len(lim) < 2 or any(min(lim) <= v <= max(lim) for v in nums) or not any(min(lim) <= k <= max(lim) for k in range(1, n + 1))):
         return x, None
     return list(range(1, n + 1)), [f"{v:g}" if es_num(v) else v or "" for v in x[:n]] if any(v not in (None, "") for v in x) else None
@@ -412,6 +415,8 @@ def dibujar_caja(datos, a, como, cu, trazo, dentro, signo, log):
         lejos = como["por"] * (q3 - q1)
         cerca = [d for d in v if q1 - lejos <= d <= q3 + lejos]
         abajo, arriba = min(cerca[0], q1), max(cerca[-1], q3)
+    elif como["bigotes"] == 7:
+        abajo, arriba = v[0], v[-1]
     elif como["bigotes"] == 2:
         abajo, arriba = q1, q3
     else:  # 4 es la desviación estándar y 11 el error estándar
@@ -751,19 +756,23 @@ def dibujar(g, dir_, columnas, completa=False):
                 curvas[nc, k] = {"x": x or nada, "y": y or nada, "t": MAPA, "est": "color=black", "error": {}, "tinte": "black", "mapa": m, "calor": t == 105}
                 continue
             if t in (ERROR_Y, ERROR_X):  # va sobre la curva que dibuja esa columna, y su X es la columna de la curva
-                de = [c for (n, _), c in curvas.items() if n == nc and c["y"] is x and x]
+                de = [c for (n, _), c in curvas.items() if n == nc and c.get("columna") is x and x]
                 if de and y:
                     de[-1]["error"]["yx"[t == ERROR_X]] = y["datos"]
                     if tiene_color(cu["color"]):
                         de[-1]["tinte"] = color(cu["color"], k - 1)
                     continue
+            columna = y  # la original, para reconocerla si trae barras de error
+            if y and cu.get("filas") and 0 <= cu["filas"][0] <= cu["filas"][1] and (cu["filas"][0] or cu["filas"][1] < len(y["datos"]) - 1):  # solo usa algunos renglones
+                a, b = cu["filas"]
+                y = {**y, "datos": [v if a <= i <= b else None for i, v in enumerate(y["datos"])]}
             if y and not x and not cu["x"]:  # sin columna X, Origin cuenta los renglones
                 x = {"nombre": "", "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 0, "datos": [float(i) for i in range(1, len(y["datos"]) + 1)]}
                 a, b = capa["x"]["min"], capa["x"]["max"]
-                if None not in (a, b) and len(x["datos"]) > 3 and sum(min(a, b) <= v <= max(a, b) for v in x["datos"]) < len(x["datos"]) / 2:
+                if t != CAJA and None not in (a, b) and len(x["datos"]) > 3 and sum(min(a, b) <= v <= max(a, b) for v in x["datos"]) < len(x["datos"]) / 2:
                     avisos.append(f"la curva {k} no tiene columna X y aquí va por número de renglón, en Origin parece llevar otro inicio y otro paso")
             como = capa.get("caja")
-            if t == CAJA and y and como and como["caja"] == 2 and como["bigotes"] in (2, 4, 6, 11):
+            if t == CAJA and y and como and como["caja"] == 2 and como["bigotes"] in (2, 4, 6, 7, 11):
                 if any(map(es_num, y["datos"])):
                     c = color(cu["borde"] if tiene_color(cu["borde"]) and not como["sin_caja"] else cu["color"], 0)
                     curvas[nc, k] = {"x": x, "y": y, "t": CAJA, "est": f"color={c}" + (f", fill={color(cu['relleno'], k - 1)}" if tiene_color(cu["relleno"]) else ""), "error": {}, "tinte": c, "cu": cu,
@@ -790,7 +799,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 c, est = color(cu["borde"], 0), f"{est}, line width={max(min(cu['grosor_borde'] or .5, 3), .2) / 2:g}pt"
             if any(q["tipo"] in (4, 5) for q in ((cu["relleno"],) if t in (COLUMNA, BARRA) else (cu["color_simbolo"],) if t in (PUNTOS, AMBOS) else ())):
                 avisos.append(f"la curva {k} tiene un color por punto, aquí sale de un solo color")
-            curvas[nc, k] = {"x": x, "y": y, "t": t, "est": f"color={c}, {est}", "error": {}, "tinte": signo}
+            curvas[nc, k] = {"x": x, "y": y, "columna": columna, "t": t, "est": f"color={c}, {est}", "error": {}, "tinte": signo}
     if not curvas:
         return None, resumir(avisos) or ["no tiene curvas"]
     vistos = []
@@ -804,7 +813,7 @@ def dibujar(g, dir_, columnas, completa=False):
         if not mias:
             continue
         prim = next(iter(mias.values()))
-        girada = prim["t"] in (BARRA, BARRAS)  # en las barras horizontales Origin intercambia los ejes
+        girada = capa.get("girada") or prim["t"] in (BARRA, BARRAS)  # en las barras horizontales Origin intercambia los ejes
         eje_x, base, marcas = capa["x"], 0, None
         if prim["x"] and prim["x"]["valor"] in (2, 3) and not eje_x["escala"] and None not in (eje_x["min"], eje_x["max"]) and eje_x["min"] != eje_x["max"] \
                 and all(-1e5 < eje_x[q] < 5.3e6 and (eje_x[q] > 1e6 or prim["x"]["valor"] == 2) for q in ("min", "max")):
