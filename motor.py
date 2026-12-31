@@ -988,6 +988,7 @@ def con_fechas(d):
 def texto_notas(d):
     notas = [f"== {n['nombre']} ==\n{n['texto']}\n" for n in d["notas"]]
     notas += [f"== Función {f['nombre']} ==\ny = {f['formula']}, de {f['desde']} a {f['hasta']}\n" for f in d["funciones"]]
+    notas += [f"== Matriz {m['nombre']} ==\nX de {r.get('x1', '?')} a {r.get('x2', '?')}, Y de {r.get('y1', '?')} a {r.get('y2', '?')}\n" for m in d["matrices"] if (r := m.get("rango"))]
     if d["registro"].strip("\x00\r\n "):
         notas.append("== Registro de resultados ==\n" + d["registro"])
     return "\n".join(notas).replace("\r", "").replace("\x00", "")

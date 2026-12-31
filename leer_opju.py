@@ -10,6 +10,10 @@ import re
 import struct
 
 NOMBRE = re.compile(rb"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]+(?:@\d+)?")
+CONTORNO = re.compile(rb"CS_\d+")  # coordenadas de las líneas de un contorno, no son columnas pero cuentan en su orden
+MATRIZ = re.compile(rb"[A-Za-z][A-Za-z0-9]*(?:@\d+)?(?=[\x80-\x9f][\x01-\x07].[\x50\x51])", re.S)  # sus datos llevan solo el nombre del libro
+TRIPLE = re.compile(rb"(?<=[\x80-\xbf])(?=(?:[\x01-\x19][A-Za-z0-9_]+)?[\xc0-\xd9][A-Za-z0-9][\x01-\x19\xc0-\xd9][A-Za-z0-9_])")
+NOTA = re.compile(rb"(?=([\x01-\x19])([A-Za-z][A-Za-z0-9_]*)\0\n)")
 FALTA = -1.23456789e-300
 BYTES = (0, 1, 2, 3, 5, 6, 7, 8)
 M64 = (1 << 64) - 1
@@ -134,14 +138,31 @@ def lz4(b, p, fin, largo):
 
 
 def columna(b, ini, fin):
+    """(valores, posición donde acaba). La marca no siempre dice cómo van los textos, así que se prueban las otras formas."""
+    try:
+        return valores(b, ini, fin)
+    except NoEntendido as e:
+        if str(e) == "sin registro":
+            raise
+        for forma in ({"otra": True}, {"categorias": True}):
+            try:
+                return valores(b, ini, fin, **forma)
+            except NoEntendido:
+                pass
+        raise
+
+
+def valores(b, ini, fin, otra=False, categorias=False):
     """(valores, posición donde acaba). El tipo va tras un 00, o tras 26 bytes que empiezan con 18 18."""
-    p = b.find(b"\x18\x18" + bytes(7), ini + 4, min(ini + 33, fin))
-    if p < 0:
-        p = next((i for i in range(ini + 4, min(ini + 24, fin)) if b[i] == 0 and b[i + 1] in (4, 5) and b[i - 1] > 0x8F), 0)
-    if not p:
+    p, fin = ini, min(ini + 40, fin, len(b) - 27)
+    while p < fin and b[p] and b[p:p + 9] != b"\x18\x18" + bytes(7):  # lo que queda de la ficha, como en ceros()
+        p += b[p] + 1 if b[p] < 0x80 else 1 if b[p] < 0xC0 else 2
+    if not ini + 4 <= p < fin or b[p - 1] < 0x80 or b[p] == 0 and b[p + 1] not in (4, 5):
         raise NoEntendido("sin registro")
     try:
-        categorias, junto = b[p - 1] == 0x98, b[p - 1] == 0x9B
+        categorias, junto = categorias or b[p - 1] == 0x98, (b[p - 1] in (0x9B, 0x9D)) != otra
+        peso = int.from_bytes(b[p + 9:p + 17], "little") if b[p] else 0  # cuántos bytes debe ocupar
+        acaba = p + 26 + peso if 0 < peso < len(b) else 0
         p += 1 if b[p] == 0 else 26
         tipo = b[p]
         if tipo not in (4, 5):
@@ -151,7 +172,7 @@ def columna(b, ini, fin):
         while len(sale) < filas:
             if categorias:  # cada celda es su largo y su texto
                 n, p = entero(b, p)
-                if n > 4096:
+                if n > 4096 or n and min(b[p:p + n]) < 9:
                     raise NoEntendido("texto demasiado largo")
                 sale.append(b[p:p + n].decode("utf-8", "replace") or None)
                 p += n
@@ -160,23 +181,25 @@ def columna(b, ini, fin):
             if b[p:p + 2] == b"\xff\xff":
                 n, p = entero(b, p + 2)
             clase = b[p]
-            if clase > 1 and not sale and n == 1:  # columna corta, un solo tramo sin encabezado
-                sale, p = tramo(b, p, filas)
-                if len(sale) > filas:
-                    raise NoEntendido("más valores que filas")
+            if clase > 1 and not sale and n == 1:  # puros números, los tramos van seguidos y sin encabezado
+                while len(sale) < filas:
+                    x, p = tramo(b, p, filas - len(sale))
+                    sale += x
                 break
-            if clase > 1:
+            if clase > 1 and clase != 3:  # el 3 es un número con alguna marca
                 raise NoEntendido(f"grupo de clase {clase} en la fila {len(sale)} de {filas}")
             p += 1
             van = []
             if n > filas - len(sale):
                 raise NoEntendido("más valores que filas")
             while len(van) < n:
-                x, p = tramo_texto(b, p, n, junto) if clase else tramo(b, p, n)
+                x, p = tramo_texto(b, p, n, junto) if clase == 1 else tramo(b, p, n)
                 van += x
             if len(van) != n:
                 raise NoEntendido("el grupo no suma")
             sale += van
+        if acaba and p not in (acaba, acaba - 2):
+            raise NoEntendido("el tamaño no coincide")
         while sale and sale[-1] is None:
             sale.pop()
         return sale, p
@@ -184,10 +207,10 @@ def columna(b, ini, fin):
         raise NoEntendido(str(e)) from None
 
 
-def textos(b, p, fin, v):
+def textos(b, p, v):
     """Cambia cada lugar de texto por su texto, que está en un bloque comprimido tras la columna."""
     marca = b"_MSER_STRINGS_PSET\x05\x01"
-    k = b.find(marca, p, fin)
+    k = b.find(marca, p, p + 1000)
     if k < 0:
         raise NoEntendido("sin bloque de textos")
     k += len(marca)
@@ -210,20 +233,35 @@ def textos(b, p, fin, v):
     return [uno(x) for x in v]
 
 
+def nombres(b):
+    """[(posición, nombre, posición donde acaba)] de lo que parece el nombre de un conjunto de datos."""
+    ms = {m.end(): (m.start(), m[0]) for r in (MATRIZ, NOMBRE) for m in r.finditer(b) if m.start() and b[m.start() - 1] == len(m[0])}
+    for m in TRIPLE.finditer(b):  # con tres letras iguales seguidas el nombre va comprimido, como en ceros()
+        p, n = m.start(), b""
+        while p < len(b) - 2 and len(n) < 60 and (b[p] < 0x40 and b[p] or b[p] >= 0xC0):
+            n, p = (n + b[p + 1:p + 1 + b[p]], p + 1 + b[p]) if b[p] < 0x40 else (n + b[p + 1:p + 2] * (b[p] - 0xC0 + 3), p + 2)
+        if NOMBRE.fullmatch(n):
+            ms[p] = m.start(), n
+    return sorted((p, n, fin) for fin, (p, n) in ms.items())
+
+
 def conjuntos(b):
     """Va dando (posición, nombre, valores o None, motivo, posición donde acaban)."""
-    ms = [m for m in NOMBRE.finditer(b) if m.start() and b[m.start() - 1] == len(m[0])]
-    for i, m in enumerate(ms):
-        fin = ms[i + 1].start() if i + 1 < len(ms) else len(b)
+    ms = nombres(b)
+    for i, (ini, nombre, sigue) in enumerate(ms):
+        fin = ms[i + 1][0] if i + 1 < len(ms) else len(b)
+        if CONTORNO.fullmatch(nombre):
+            yield ini, nombre.decode(), None, "contorno", sigue
+            continue
         try:
-            v, p = columna(b, m.end(), fin)
+            v, p = columna(b, sigue, fin)
             v = [None if x == FALTA else x for x in v]
             if any(isinstance(x, Texto) for x in v):
-                v = textos(b, p, fin, v)
+                v = textos(b, p, v)
             malos = any(x is not None and not abs(x) < 1e300 for x in v if not isinstance(x, str))
-            yield m.start(), m[0].decode(), None if malos else v, "números imposibles" if malos else "", p
+            yield ini, nombre.decode(), None if malos else v, "números imposibles" if malos else "", p
         except NoEntendido as e:
-            yield m.start(), m[0].decode(), None, str(e), 0
+            yield ini, nombre.decode(), None, str(e), 0
 
 
 FICHA = re.compile(rb"\x01\x10\x80[\x01-\x07]|[\x05-\x09]\x10[\x00-\xff]{2}\0")
@@ -539,6 +577,57 @@ def numeros(b, p, orden):
     return por, equis
 
 
+def ajuste(b, fin):
+    """El texto que guarda un rótulo de los que no se ven."""
+    q = fin + (b[fin:fin + 1] == b"\0")
+    if b[q:q + 1] == b"\x80":
+        return cadena((bloque(b, q) or (b"", 0))[0]).strip()
+    n = int.from_bytes(b[q + 1:q + 5], "little")  # 00, su largo en cuatro bytes, 0A y el texto
+    return cadena(b[q + 6:q + 6 + n]).strip() if b[q:q + 1] == b"\0" and b[q + 5:q + 6] == b"\n" and n < 1 << 16 else ""
+
+
+def matrices(b, p, datos):
+    """datos: {(nombre en minúsculas, hoja): valores}. El tamaño está en la capa y el rango en los rótulos X1, X2, Y1 y Y2."""
+    libro, hoja, sale = "", 0, {}
+    for que, r, fin in bloques(b, p):
+        if que == "ventana":
+            libro, hoja = cadena(r, 2, 25), 0
+        elif que == "capa":
+            hoja += 1
+            v = datos.get((libro.lower(), hoja))
+            nc, nf = corto(r, 0x2B), corto(r, 0x52)
+            if v is not None and 0 < nc and len(v) <= nc * nf <= max(4 * len(v), 1 << 20):
+                sale[libro, hoja] = {"nombre": libro, "hoja": "" if hoja == 1 else f"hoja {hoja}", "filas": nf, "cols": nc, "rango": {},
+                                     "datos": v + [None] * (nc * nf - len(v))}
+        elif que == "rotulo" and (libro, hoja) in sale and (n := cadena(r, 0x46, 41)) in ("X1", "X2", "Y1", "Y2"):
+            sale[libro, hoja]["rango"][n.lower()] = ajuste(b, fin)
+    return list(sale.values())
+
+
+def notas(b, p):
+    """[(nombre, texto)] de las notas y del registro de resultados, que van tras las ventanas."""
+    sale = []
+    for m in NOTA.finditer(b, p):
+        n, nombre = m[1][0], m[2]
+        q = m.start() + n + 2  # el largo cuenta el cero
+        if n != len(nombre) + 1 or not 0 < b.rfind(b"\x80", max(0, m.start() - 24), m.start()):
+            continue
+        try:
+            if b[q + 4] == 10 and (largo := int.from_bytes(b[q:q + 4], "little")) > 4 and q + 5 + largo <= len(b):
+                t = lz4(b, q + 9, q + 5 + largo, int.from_bytes(b[q + 5:q + 9], "little"))
+            else:
+                largo, q = entero(b, q)
+                t = b[q:q + largo]
+                if q + largo > len(b) or b[q + largo:q + largo + 1] not in (b"\0", b"\n"):
+                    continue
+        except (NoEntendido, IndexError):
+            continue
+        t = t.split(b"\0")[0].decode("utf-8", "replace")
+        if t.strip() and all(c > " " or c in " \t\r\n\f" for c in t):
+            sale.append((nombre.decode(), t))
+    return sale
+
+
 def formulas(b, p):
     """{(libro en minúsculas, hoja, columna): fórmula}. Va en un rótulo que se llama como su columna."""
     libro, hoja, sale, hay = "", 0, {}, set()
@@ -550,13 +639,7 @@ def formulas(b, p):
         elif que == "columna":
             hay.add((libro, hoja, cadena(r, 18, 12)))
         elif que == "rotulo":
-            q = fin + (b[fin:fin + 1] == b"\0")
-            if b[q:q + 1] == b"\x80":
-                t = (bloque(b, q) or (b"", 0))[0]
-            else:  # 00, su largo en cuatro bytes, 0A y el texto
-                n = int.from_bytes(b[q + 1:q + 5], "little")
-                t = b[q + 6:q + 6 + n] if b[q:q + 1] == b"\0" and b[q + 5:q + 6] == b"\n" and n < 1 << 16 else b""
-            if t := cadena(t).strip():
+            if t := ajuste(b, fin):
                 sale[libro, hoja, cadena(r, 0x46, 41)] = t
     return {k: t for k, t in sale.items() if k in hay}
 
@@ -637,21 +720,29 @@ def proyecto(b):
 
 
 def armar(b):
-    datos, extra, malas, orden, tras = {}, {}, {}, {}, 0
+    datos, extra, malas, orden, tras, sueltos = {}, {}, {}, [], 0, {}  # orden lleva también los repetidos
     for pos, nombre, v, motivo, p in conjuntos(b):
+        if "_" not in nombre:
+            if v is not None:
+                l, _, h = nombre.partition("@")
+                sueltos[l.lower(), int(h or 1)], tras = v, max(tras, p)
+                orden.append((l, int(h or 1), ""))
+            continue
         l, c = nombre.rsplit("_", 1)
         c, _, h = c.partition("@")
         k = l, int(h or 1), c
         if v is not None or motivo != "sin registro":
-            orden[k], tras = None, max(tras, p)
+            tras = max(tras, p)
+            orden.append(k)
         if v is None:
-            if motivo != "sin registro":  # eso son letras al azar que parecen un nombre
+            if motivo not in ("sin registro", "contorno"):  # lo primero son letras al azar que parecen un nombre
                 malas[k] = motivo
         elif k not in datos:
             while v and v[-1] in (None, ""):
                 v.pop()
             datos[k], extra[k] = v, etiquetas(b, p, len(b))
-    if not datos:
+    mats, textos_ = matrices(b, tras, sueltos) if sueltos else [], notas(b, tras)
+    if not datos and not mats:
         raise NoEntendido("no se encontró ninguna columna que se pueda leer")
     cols, hojas = fichas(b, {k[0] for k in datos})
     cuentas = formulas(b, tras)
@@ -691,5 +782,5 @@ def armar(b):
     malas = [f"{l}_{c}" + (f"@{h}" if h > 1 else "") for l, h, c in malas if (l, h, c) not in datos]
     if malas:
         avisos.append(f"no se pudieron leer {len(malas)} columnas: {', '.join(malas[:8])}{'...' if len(malas) > 8 else ''}")
-    avisos.append("de los .opju todavía se leen las hojas y las gráficas, no las matrices ni las notas")
-    return {"version": 0, "libros": list(libros.values()), "matrices": [], "funciones": [], "notas": [], "graficas": dibujos, "registro": "", "avisos": avisos}
+    return {"version": 0, "libros": list(libros.values()), "matrices": mats, "funciones": [], "graficas": dibujos,
+            "notas": [{"nombre": n, "texto": t} for n, t in textos_ if n != "ResultsLog"], "registro": "\n".join(t for n, t in textos_ if n == "ResultsLog"), "avisos": avisos}
