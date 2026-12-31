@@ -169,7 +169,7 @@ Lines and shapes are labels too. At `02`, ignoring bit `10`, they hold `21` for 
 | `40` | bit `04`: points shown, bit `40`: outliers shown |
 | `42` | bit `80`: no box |
 | `43` | bit `02`: bar with the mean |
-| `14A` | 0 = only the mean, no box |
+| `14A` | 0 = no box. Without whiskers either, only the mean is drawn |
 
 ### Colour maps
 

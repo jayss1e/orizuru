@@ -553,7 +553,7 @@ def suelta(capa, r, uno):
 def forma_de_caja(dos):
     """Cómo son los diagramas de caja de una capa."""
     return {"bigotes": dos[0x0D], "caja": dos[0x0E], "por": real(dos, 0x30), "puntos": bool(dos[0x40] & 4), "atipicos": bool(dos[0x40] & 0x40),
-            "sin_caja": bool(dos[0x42] & 0x80), "barra": bool(dos[0x43] & 2), "solo_media": len(dos) > 330 and dos[330] == 0}
+            "sin_caja": bool(dos[0x42] & 0x80), "barra": bool(dos[0x43] & 2), "solo_media": len(dos) > 330 and dos[330] == 0 and dos[0x0D] == 0 and not dos[0x42] & 0x80}
 
 
 def rotular(capa, r, uno, dos):

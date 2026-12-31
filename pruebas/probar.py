@@ -336,6 +336,9 @@ class Pruebas(unittest.TestCase):
         self.assertIn("(5.000cm,-1.000cm)", t)
         self.assertEqual(dibuja({**f, "puntos": [[1000, 1000], [1001, 1000]]}), "")  # fuera de la página
         self.assertNotIn("\\fill", dibuja({**f, "puntos": [[0, 0], [1000, 0]]}))  # la punta queda fuera
+        caja = {**f, "clase": "rect", "relleno": negro, "rect": [1000, 1000, 2000, 2000]}
+        self.assertIn("draw=none", dibuja({**caja, "grosor": 0}))
+        self.assertIn("draw opacity=0.1", dibuja({**caja, "claro": 90}))
         self.assertIn("ellipse", dibuja({**f, "clase": "elipse", "relleno": negro, "rect": [1000, 1000, 2000, 2000]}))
 
     def test_colores_por_punto(self):
@@ -349,10 +352,29 @@ class Pruebas(unittest.TestCase):
         self.assertEqual(q({"modo": "mapa", "lista": lista, "columna": "C", "niveles": [0, 1], "abajo": rgb(0, 0, 0)}), [rojo, azul, azul])
         self.assertIsNone(q({"modo": "categoria", "lista": lista, "columna": "Z"}))
 
+    def test_forma_de_caja(self):
+        """Sin caja puede quedar el intervalo, los puntos o solo la media."""
+        dos = bytearray(400)
+        self.assertTrue(motor.leer_opju.forma_de_caja(dos)["solo_media"])
+        dos[0x0D] = 4
+        self.assertFalse(motor.leer_opju.forma_de_caja(dos)["solo_media"])
+        dos[0x0D], dos[330] = 0, 1
+        self.assertFalse(motor.leer_opju.forma_de_caja(dos)["solo_media"])
+
+    def test_errores_en_eje_cortado(self):
+        """Las columnas del .dat y las que pide PGFPlots siempre son las mismas."""
+        for error in ({"y": [(1, 2)]}, {"y": [1]}, {"y": []}):
+            motor.escribir_pares(self.tmp / "e.dat", [(0, 0)], False, error)
+            columnas = (self.tmp / "e.dat").read_text().split("\n")[0].split()
+            for c in motor.re.findall(r"=(e[xy][+-]?)", motor.opciones_error(error)):
+                self.assertIn(c, columnas)
+
     def test_alfabetos(self):
         self.assertEqual(motor.texto("磁（", True), "\\oriental{gbsn}{磁}(")
         self.assertEqual(motor.texto("Ж", True), "\\cirilico{Ж}")
         self.assertEqual(motor.texto("Ж"), "Ж")
+        self.assertEqual(motor.texto("300\\g(\uf0b0)C \uf06d"), "300°C μ")
+        self.assertEqual(motor.texto("\u212b", True), "\\AA{}")
         f = self.tmp / "a.tex"
         f.write_text("a \\oriental{gbsn}{磁}\\cirilico{Ж} b", encoding="utf-8")
         self.assertEqual(motor.sin_alfabetos(f).read_text(encoding="utf-8"), "a ?? b")

@@ -169,7 +169,7 @@ Las líneas y figuras también son rótulos. En `02`, sin contar el bit `10`, ll
 | `40` | bit `04`: se ven los puntos, bit `40`: se ven los atípicos |
 | `42` | bit `80`: sin caja |
 | `43` | bit `02`: barra con el promedio |
-| `14A` | 0 = solo la media, sin caja |
+| `14A` | 0 = sin caja. Si tampoco hay bigotes, solo sale la media |
 
 ### Mapas de color
 

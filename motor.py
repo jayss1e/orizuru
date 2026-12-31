@@ -46,7 +46,7 @@ TEX = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "%": r"\%", "&": r"\&"
 TEX |= {u: f"$\\{t}$" for u, t in GRIEGAS.values()}
 TEX |= {"▲": r"$\triangle$", "△": r"$\triangle$", "∆": r"$\Delta$", "Ω": r"$\Omega$", "−": "$-$", "≤": r"$\leq$", "≥": r"$\geq$", "≈": r"$\approx$",
         "∞": r"$\infty$", "→": r"$\to$", "←": r"$\leftarrow$", "⋅": r"$\cdot$", "∙": r"$\cdot$", "•": r"$\bullet$", "∂": r"$\partial$", "′": "$'$", "″": "$''$",
-        "⟂": r"$\perp$", "⊥": r"$\perp$", "∥": r"$\parallel$", "Å": r"\AA{}", "℃": r"$^\circ$C", "‰": r"\textperthousand{}", "≠": r"$\neq$", "≡": r"$\equiv$", "∼": r"$\sim$", "↑": r"$\uparrow$", "↓": r"$\downarrow$", "↔": r"$\leftrightarrow$",
+        "⟂": r"$\perp$", "⊥": r"$\perp$", "\u212b": r"\AA{}", "∥": r"$\parallel$", "Å": r"\AA{}", "℃": r"$^\circ$C", "‰": r"\textperthousand{}", "≠": r"$\neq$", "≡": r"$\equiv$", "∼": r"$\sim$", "↑": r"$\uparrow$", "↓": r"$\downarrow$", "↔": r"$\leftrightarrow$",
         "⇌": r"$\rightleftharpoons$", "∑": r"$\sum$", "∫": r"$\int$", "∇": r"$\nabla$", "⟨": r"$\langle$", "⟩": r"$\rangle$", "〈": r"$\langle$", "〉": r"$\rangle$", "★": r"$\star$", "●": r"$\bullet$", "○": r"$\circ$", "\u2009": r"\,", "\u202f": r"\,", "\u2002": " ", "\u2003": " ",
         "‐": "-", "‑": "-", "‒": "–", "―": "—", "ⅰ": "i", "ⅱ": "ii", "ⅲ": "iii", "ⅳ": "iv", "Ⅰ": "I", "Ⅱ": "II", "Ⅲ": "III", "Ⅳ": "IV", "Ⅴ": "V", "\u200b": "", "\ufeff": "",
         "ϕ": r"$\phi$", "ℏ": r"$\hbar$", "∝": r"$\propto$", "√": r"$\surd$", "\xa0": "~"}
@@ -84,6 +84,12 @@ def sin_alfabetos(tex):
     return tex
 
 
+# la fuente Symbol guardada con códigos propios de Windows, U+F020 a U+F0FF
+SIMBOLOS = {0xF000 + k: v for k, v in {0x2D: "−", 0xA3: "≤", 0xA5: "∞", 0xAC: "←", 0xAD: "↑", 0xAE: "→", 0xAF: "↓", 0xB0: "°", 0xB1: "±", 0xB2: "″", 0xB3: "≥", 0xB4: "×", 0xB5: "∝",
+                                      0xB6: "∂", 0xB7: "•", 0xB9: "≠", 0xBA: "≡", 0xBB: "≈", 0xD1: "∇", 0xD6: "√", 0xD7: "⋅", 0xE5: "∑", 0xF2: "∫"}.items()}
+SIMBOLOS |= {0xF000 + n: GRIEGAS[chr(n)][0] if chr(n) in GRIEGAS else chr(n) for n in range(0x20, 0x7F) if n != 0x2D}
+
+
 def cierre(s, i):
     """Posición del paréntesis que cierra al que está en i, o -1."""
     n = 0
@@ -96,7 +102,7 @@ def cierre(s, i):
 
 def texto(s, tex=False, griega=False):
     out, i = [], 0
-    s = re.sub(r"[\x03-\x08\x0b\x0c\x0e-\x1f]", "", s).replace("\x7f", "□")  # en la fuente Symbol es el cuadrado de Ω/□
+    s = re.sub(r"[\x03-\x08\x0b\x0c\x0e-\x1f]", "", s).translate(SIMBOLOS).replace("\x7f", "□")  # en la fuente Symbol es el cuadrado de Ω/□
     while i < len(s):
         m = re.match(r"\\\(([ax]?)([0-9A-Fa-f]+)\)", s[i:])
         if m and (m[1] == "x" or m[2].isdigit()):

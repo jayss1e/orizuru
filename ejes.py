@@ -183,10 +183,11 @@ def dibujar_figura(f, capa, x, y, pagina, esc, color, lineas):
         l, t, r, b = f["rect"]
         if r <= 0 or b <= 0 or l >= ancho or t >= alto or r <= l or b <= t:
             return ""
-        ops = [f"draw={color(f['color'], 0)}, {trazo}" if con(f["color"]) else "draw=none"]
+        borde = con(f["color"]) and f["grosor"] > 0
+        ops = [f"draw={color(f['color'], 0)}, {trazo}" + (f", draw opacity={1 - f['claro'] / 100:g}" if f["claro"] else "") if borde else "draw=none"]
         if con(f["relleno"]):
             ops.append(f"fill={color(f['relleno'], 0)}" + (f", fill opacity={1 - f['claro'] / 100:g}" if f["claro"] else ""))
-        elif not con(f["color"]):
+        elif not borde:
             return ""
         if f["clase"] == "rect":
             return f"\\draw[{', '.join(ops)}] ({l * esc:.3f}cm,{-t * esc:.3f}cm) rectangle ({r * esc:.3f}cm,{-b * esc:.3f}cm);\n"
@@ -223,7 +224,8 @@ def dibujar_figura(f, capa, x, y, pagina, esc, color, lineas):
         dx, dy = ps[vecino][0] - ps[i][0], ps[vecino][1] - ps[i][1]
         if not forma or not (n := math.hypot(dx, dy)):
             continue
-        an, la = (max(v, 2) / 2 / 28.45 for v in (an, la))  # de pt a cm, a la escala de la página
+        # de pt a cm, a la escala de la página. Con líneas gruesas Origin agranda la punta, más o menos esto, medido en sus miniaturas
+        an, la = ((max(v, 2) + 3 * max(f["grosor"] - .5, 0)) / 2 / 28.45 for v in (an, la))
         dx, dy, (px, py) = dx / n, dy / n, ps[i]
         base = px + dx * la, py + dy * la
         sale.append(f"\\fill[color={c}] ({px:.3f}cm,{py:.3f}cm) -- ({base[0] - dy * an / 2:.3f}cm,{base[1] + dx * an / 2:.3f}cm) -- ({base[0] + dy * an / 2:.3f}cm,{base[1] - dx * an / 2:.3f}cm) -- cycle;\n")
