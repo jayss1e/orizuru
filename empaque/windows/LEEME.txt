@@ -11,7 +11,7 @@ con "orizuru-consola.exe --ayuda" se ven las opciones.
 Si Windows muestra "Windows protegió su PC", es porque el programa no está
 firmado. En "Más información" aparece "Ejecutar de todas formas".
 
-Código fuente: https://github.com/jayss1e/convertidor-origin
+Código fuente: https://github.com/jayss1e/orizuru
 Licencia: GPL 3, en LICENSE.txt
 
 Este paquete incluye otros programas libres, cada uno con su licencia:

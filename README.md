@@ -83,7 +83,7 @@ El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conver
 - Las escalas recíproca, de probabilidad y logit salen lineales, con un aviso.
 - En nubes de más de 5000 puntos la gráfica se simplifica y se avisa cuánto.
 
-Se ha probado con archivos de Origin 7 a 9.95. **Si tienes un `.opj` que falle o que tenga algo de esta lista, abre un issue.** Los archivos de muestra son lo que más ayuda, siempre que puedas compartirlos.
+Se ha probado con archivos `.opj` de Origin 7 a 9.95 y con `.opju` de Origin 2018 en adelante. **Si tienes un archivo que falle o que tenga algo de esta lista, abre un issue.** Los archivos de muestra son lo que más ayuda, siempre que puedas compartirlos.
 
 ## Créditos y licencia
 

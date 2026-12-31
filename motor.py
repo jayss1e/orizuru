@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 import leer_opju
 import mapa
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 AQUI = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""

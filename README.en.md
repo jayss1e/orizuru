@@ -62,7 +62,7 @@ Output goes to `data_convertido/`. Earlier conversions are never overwritten.
 - Reciprocal, probability and logit scales are drawn as linear, with a warning.
 - Scatter plots with more than 5000 points are simplified, and the warning says by how much.
 
-Tested with files from Origin 7 to 9.95. If you have an `.opj` that fails, or one with a feature from this list, please open an issue. Sample files you are allowed to share help the most.
+Tested with `.opj` files from Origin 7 to 9.95 and `.opju` files from Origin 2018 onwards. If you have a file that fails, or one with a feature from this list, please open an issue. Sample files you are allowed to share help the most.
 
 ## Credits and license
 
