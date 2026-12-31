@@ -7,6 +7,7 @@ import random
 import shutil
 import sys
 import tempfile
+import struct
 import unittest
 import zipfile
 import zlib
@@ -237,6 +238,47 @@ class Pruebas(unittest.TestCase):
             return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
         peor = max(min(dist((x * 29, (y + 1) * 118), a, b) for a, b in zip(pt, pt[1:])) for x, y in pares)
         self.assertLessEqual(peor, 2 * eps)
+
+    def test_aligerar_rodea_la_esquina(self):
+        """Una curva que sale por abajo y vuelve por la derecha no debe cruzar el dibujo."""
+        pares = [(i / 10, -3.) for i in range(121)] + [(12., -3 + i / 10) for i in range(80)] + [(12 - i / 10, 5.) for i in range(121)]
+        sal, _ = motor.aligerar(pares, [(1, 10, False), (0, 10, False)], (290, 236), True)
+        for (x0, y0), (x1, y1) in zip(sal, sal[1:]):
+            for i in range(101):
+                x, y = x0 + (x1 - x0) * i / 100, y0 + (y1 - y0) * i / 100
+                self.assertTrue(not (1 < x < 10 and 0 < y < 10) or abs(y - 5) < .1, (x, y))
+
+    def test_funciones(self):
+        self.assertEqual(motor.evaluar("-2*X^2 + sqrt(4)", [0., 1., 2.]), [2, 0, -6])
+        self.assertEqual(motor.evaluar("ln(x)", [0., 1.]), [None, 0])
+        self.assertEqual(motor.evaluar("log(x)", [100.]), [2])
+        for f in ("__import__('os')", "nada(x)", "x.real", "x y", ""):
+            self.assertEqual(motor.evaluar(f, [1.]), [])
+        b = b"\x02F1\x94\x04\xc8\x10\x04#\x9b\x18\x18" + bytes(7) + b'"' * 16 + b"\n\x05\x01-2*x\0"
+        self.assertEqual([f[2:] for f in motor.leer_opju.funciones(b"\0" + b)], [("F1", "-2*x")])
+
+    def test_desfase(self):
+        r = bytearray(519)
+        struct.pack_into("<5d", r, 0x1BA, 1, .5, 50, -10, .1)
+        self.assertEqual(motor.leer_opju.subida(bytes(r)), [.5, 50, -10, .1])
+        self.assertIsNone(motor.leer_opju.subida(bytes(519)))
+
+    def test_renglones_y_desfase_en_la_grafica(self):
+        """El último renglón no se incluye, y el desfase solo cambia el dibujo."""
+        d, _, columnas = motor.cargar(MUESTRAS / "puntos-y-errores.opju", "cp1252")
+        g = d["graficas"][0]
+        cu = next(c for p in g["capas"] for c in p["curvas"] if c["tipo"] in (200, 201, 202))
+        antes = {k: list(c["datos"]) for k, c in columnas.items()}
+
+        def puntos(filas, desfase):
+            cu["filas"], cu["desfase"] = filas, desfase
+            motor.dibujar(g, self.tmp, columnas, True)
+            f = sorted(self.tmp.glob("*_1_1.dat"))[0]
+            return [[float(v) for v in l.split()[:2]] for l in f.read_text().splitlines()[1:] if not l.startswith("nan")]
+        todos = puntos([0, 10 ** 6], [1, 0, 1, 1])
+        self.assertEqual(puntos([0, 3], [1, 0, 1, 1]), todos[:3])
+        self.assertEqual([y for _, y in puntos([0, 3], [2, 5, 1, 1])], [2 * y + 5 for _, y in todos[:3]])
+        self.assertEqual(antes, {k: c["datos"] for k, c in columnas.items()})
 
     @unittest.skipUnless(HAY_LATEX, "sin LaTeX")
     def test_graficas(self):

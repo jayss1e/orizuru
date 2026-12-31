@@ -3,7 +3,8 @@
 
 La forma en que van comprimidos los números se tomó de las notas de origin_data_rescue, de I. Radulov (licencia MIT),
 https://github.com/iliya-radulov/origin_data_rescue. Las celdas de texto y las fichas de columna se descifraron
-comparando archivos públicos con las miniaturas que Origin guarda en ellos. Las gráficas usan las estructuras del .opj, descritas en liborigin."""
+comparando archivos públicos con las miniaturas que Origin guarda en ellos. Las gráficas usan las estructuras del .opj, descritas en liborigin, y el desfase
+de cada curva está donde indica quantized, https://github.com/pquarterman17/quantized (licencia Apache 2.0)."""
 import ast
 import operator
 import re
@@ -14,6 +15,7 @@ CONTORNO = re.compile(rb"CS_\d+|VM\d+(?:__[01])?")  # coordenadas de las líneas
 VIRTUAL = re.compile(rb"VM\d+(?:__[01])?(?=[\x80-\x9f][\x01-\x07].[\x10\x11])", re.S)
 MATRIZ = re.compile(rb"[A-Za-z][A-Za-z0-9]*(?:@\d+)?(?=[\x80-\x9f][\x01-\x07].[\x50\x51])", re.S)  # sus datos llevan solo el nombre del libro
 TRIPLE = re.compile(rb"(?<=[\x80-\xbf])(?=(?:[\x01-\x19][A-Za-z0-9_]+)?[\xc0-\xd9][A-Za-z0-9][\x01-\x19\xc0-\xd9][A-Za-z0-9_])")
+FUNCION = re.compile(rb"([\x01-\x19])([A-Za-z][A-Za-z0-9_]*)[\x80-\xff][^\n]{3,14}?\x18\x18\0{7}\x22{16}\n\x05\x01([^\0]{0,2000})\0")
 NOTA = re.compile(rb"(?=([\x01-\x19])([A-Za-z][A-Za-z0-9_]*)\0\n)")
 FALTA = -1.23456789e-300
 BYTES = (0, 1, 2, 3, 5, 6, 7, 8)
@@ -496,6 +498,15 @@ MAPAS = {105, 226, 243}
 EN_3D = {101, 103, 183, 184, 185, 210, 211, 212, 236, 237, 238, 239, 240, 241, 242}
 
 
+def subida(r):
+    """[escala, desfase, inicio de X, paso de X] con que Origin dibuja una curva. Los dos últimos solo cuentan si no tiene columna X.
+    El lugar del desfase se tomó de las notas de quantized."""
+    if len(r) < 0x1E2:
+        return None
+    v = struct.unpack_from("<5d", r, 0x1BA)
+    return list(v[1:]) if v[0] == 1 and all(abs(x) < 1e300 for x in v) and v[1] and v[4] else None
+
+
 def rotular(capa, r, uno, dos):
     """Pone en la capa un rótulo: título de eje, leyenda, texto suelto o ajuste."""
     n, texto, rect = cadena(r, 0x46, 41), cadena(dos), list(struct.unpack_from("<4h", r, 3))
@@ -610,7 +621,7 @@ def graficas(b, p, donde, equis, fuentes):
             continue
         elif que == "capa":
             capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
-            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "coordenadas": ("", "polar", "ternaria", "")[r[0xAA] & 3], "desfase": [0, 0], "hist": [None] * 3,
+            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": False, "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "coordenadas": ("", "polar", "ternaria", "")[r[0xAA] & 3], "desfase": [0, 0], "hist": [None] * 3,
                      "leyenda": "", "textos": [], "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
             g["capas"].append(capa)
         elif capa and que == "rotulo":
@@ -629,12 +640,14 @@ def graficas(b, p, donde, equis, fuentes):
             capa["curvas"].append({"tipo": r[0x4C], "oculta": r[0x26] == 33, "datos": "T_" + dy, "datos_x": "T_" + dx if dx not in ("", dy) else "", "x": x, "y": y,
                                    "estilo": r[0x12], "grosor": corto(r, 0x15) / 500, "color": tinta(r, 0x16A), "color_simbolo": tinta(r, 0x132), "relleno": tinta(r, 0xC2), "area": r[0x1C] == 2, "tipo_area": r[0x1E],
                                    "borde": tinta(r, 0xD2), "grosor_borde": corto(r, 0xD0) / 500, "interior": r[0x18],
-                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500, "ancho": r[0x14], "filas": list(struct.unpack_from("<ii", r, 7))})
+                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500, "ancho": r[0x14], "desfase": subida(r), "filas": list(struct.unpack_from("<ii", r, 7))})
+            if isinstance(f := fuentes.get(ny), tuple):
+                capa["curvas"][-1]["funcion"] = {"nombre": f[0], "formula": f[1]}
             if r[0x4C] in MAPAS and (m := niveles(b, fin)):
                 z = fuentes.get(ny)
                 if isinstance(z, dict):
                     m["datos"] = z
-                elif z and r[0x4C] == 243 and isinstance(xs := fuentes.get(corto(r, 0x4D)), list) and isinstance(ys := fuentes.get(corto(r, 0x23)), list):
+                elif isinstance(z, list) and z and r[0x4C] == 243 and isinstance(xs := fuentes.get(corto(r, 0x4D)), list) and isinstance(ys := fuentes.get(corto(r, 0x23)), list):
                     m["datos"] = {"puntos": [t for t in zip(xs, ys, z) if all(isinstance(v, float) for v in t)]}
                     capa["curvas"][-1]["x"] = donde.get(corto(r, 0x4D), ("", ""))[1]
                 capa["curvas"][-1]["mapa"] = m
@@ -754,6 +767,12 @@ ETIQUETAS = {0xA6: "largo", 0xA8: "unidad", 0xAA: "comentario", 0xB0: "columna",
 TIPOS = {3: 0, 0: 1, 5: 2, 6: 3, 2: 4, 4: 5}  # los mismos números que da leer_opj
 
 
+def funciones(b):
+    """[(posición, posición donde acaba, nombre, fórmula)] de las funciones, como y = 2*x. Cuentan en el orden de los datos."""
+    return [(m.start(), m.end(), m[2].decode(), m[3].decode("utf-8", "replace")) for m in FUNCION.finditer(b)
+            if m[1][0] == len(m[2]) and not CONTORNO.fullmatch(m[2]) and min(m[3], default=0) > 31]
+
+
 def etiquetas(b, p, fin):
     """Rótulos que acompañan a los datos, sirven cuando la hoja ya no está en el archivo."""
     sale, k = {}, b.find(b"\x0bSYSTEM\x03\0", p, min(fin, p + 600))
@@ -830,7 +849,17 @@ def proyecto(b):
 
 def armar(b):
     datos, extra, malas, orden, tras, sueltos = {}, {}, {}, [], 0, {}  # orden lleva también los repetidos
+    funs, espera = {}, funciones(b)
+
+    def contar(hasta):
+        nonlocal tras
+        while espera and espera[0][0] < hasta:
+            _, fin, n, f = espera.pop(0)
+            orden.append((n, 1, ""))
+            funs[len(orden)], tras = (n, f), max(tras, fin)
     for pos, nombre, v, motivo, p in conjuntos(b):
+        if motivo != "sin registro":
+            contar(pos)
         if "_" not in nombre or CONTORNO.fullmatch(nombre.encode()):
             if motivo == "contorno":
                 tras = max(tras, p)
@@ -853,6 +882,7 @@ def armar(b):
             while v and v[-1] in (None, ""):
                 v.pop()
             datos[k], extra[k] = v, etiquetas(b, p, len(b))
+    contar(len(b))
     num, equis, lugares, exacta = numeros(b, tras, orden)
     mats, textos_ = matrices(b, tras, {(k[0].lower(), lugares.get(k, k[1])): v for k, v in sueltos.items()}) if sueltos else [], notas(b, tras)
     if not datos and not mats:
@@ -892,7 +922,9 @@ def armar(b):
     try:
         fuentes, planas, hechas = {}, {(m["nombre"].lower(), int(m["hoja"][5:] or 1)): m for m in mats}, virtuales(b, libros)
         for n, k in num.items():
-            if k in datos:
+            if n in funs and k[0] == funs[n][0]:
+                fuentes[n] = funs[n]
+            elif k in datos:
                 fuentes[n] = datos[k]
             elif k[0] in hechas:
                 fuentes[n] = hechas[k[0]]
@@ -911,5 +943,5 @@ def armar(b):
     malas = [f"{l}_{c}" + (f"@{h}" if h > 1 else "") for l, h, c in malas if (l, h, c) not in datos]
     if malas:
         avisos.append(f"no se pudieron leer {len(malas)} columnas: {', '.join(malas[:8])}{'...' if len(malas) > 8 else ''}")
-    return {"version": 0, "libros": list(libros.values()), "matrices": mats, "funciones": [], "graficas": dibujos,
+    return {"version": 0, "libros": list(libros.values()), "matrices": mats, "funciones": [{"nombre": n, "formula": f, "desde": None, "hasta": None} for n, f in funs.values()], "graficas": dibujos,
             "notas": [{"nombre": n, "texto": t} for n, t in textos_ if n != "ResultsLog"], "registro": "\n".join(t for n, t in textos_ if n == "ResultsLog"), "avisos": avisos}

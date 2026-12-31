@@ -1,5 +1,7 @@
 # El formato `.opju`
 
+*[English](FORMATO.en.md)*
+
 Notas sobre cómo guarda Origin sus proyectos desde la versión 2018. OriginLab no publica esta descripción, así que todo lo que sigue se dedujo de archivos y puede tener errores. El código que lo usa está en [`leer_opju.py`](leer_opju.py).
 
 ## De dónde sale
@@ -7,7 +9,7 @@ Notas sobre cómo guarda Origin sus proyectos desde la versión 2018. OriginLab 
 Este no es el primer trabajo sobre el formato:
 
 - [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov, describe las columnas de números. **De sus notas se tomó la compresión de los números**, incluido el uso de FPC.
-- [quantized](https://github.com/pquarterman17/quantized) tiene la [descripción más amplia](https://github.com/pquarterman17/quantized/blob/main/docs/origin_project_format.md) que conocemos, de `.opj` y `.opju`, comparada en parte con Origin. No se usó para escribir este lector, y falta comparar las dos descripciones.
+- [quantized](https://github.com/pquarterman17/quantized) tiene la [descripción más amplia](https://github.com/pquarterman17/quantized/blob/main/docs/origin_project_format.md) que conocemos, de `.opj` y `.opju`, comparada en parte con Origin. **De sus notas se tomó el desfase de las curvas**, y confirman que el último renglón de una curva no se incluye. Lo demás se escribió sin consultarlas, y falta comparar las dos descripciones.
 - [Altaxo](https://github.com/Altaxo/Altaxo) también lee `.opju` y [describe sus partes](https://github.com/Altaxo/Altaxo/blob/master/Altaxo/Core/Serialization/Origin/Opju/OriginOpjuFileStructure.md), sobre todo las hojas, las matrices y las notas. Tampoco se usó aquí.
 - [liborigin](https://github.com/gerlachs/liborigin) describe las estructuras del `.opj`. El `.opju` usa casi las mismas, y de ahí sale el significado de la mayoría de los campos de las gráficas.
 
@@ -43,6 +45,8 @@ Tras el nombre hay una ficha en ceros comprimidos y luego:
 3. Los valores, por grupos.
 
 Un grupo es `FF FF`, cuántos valores tiene y su clase. Sin `FF FF` tiene un solo valor. La clase `00` es de números, la `01` de textos y la `03` de números con alguna marca que no entendemos. Si toda la columna es de números, los tramos van seguidos, sin grupos.
+
+Las funciones, como `y = 2*x`, también van aquí. Su nombre suele ser `F1`, `F2` y así, y tras los 26 bytes está `05 01` y la fórmula, que acaba en `00`.
 
 ### Tramos de números
 
@@ -82,7 +86,7 @@ Los tamaños están en decimal. Las posiciones, aquí y en lo que sigue, van en 
 
 ### Qué columna usa cada curva
 
-Los conjuntos se numeran desde 1 en el orden del archivo, contando los repetidos, las matrices y los auxiliares (`CS_…`, `VM…`). La columna lleva ese número en `04` y el de su X en `23`. La curva también, en los mismos lugares. Si la curva tiene 0 en `23` se usa la X de la columna, y si tampoco tiene, el número de renglón.
+Los conjuntos se numeran desde 1 en el orden del archivo, contando los repetidos, las matrices, las funciones y los auxiliares (`CS_…`, `VM…`). La columna lleva ese número en `04` y el de su X en `23`. La curva también, en los mismos lugares. Si la curva tiene 0 en `23` se usa la X de la columna, y si tampoco tiene, el número de renglón.
 
 Con ese número se sabe además a qué hoja pertenece cada conjunto. El número tras la `@` no basta, porque queda con huecos cuando se borran hojas.
 
@@ -98,16 +102,16 @@ Con ese número se sabe además a qué hoja pertenece cada conjunto. El número 
 | `68` | bit `40`: ejes X y Y intercambiados |
 | `71` | rectángulo, cuatro enteros de 2 bytes |
 | `AA` | dos bits bajos: 1 polar, 2 ternaria |
-| `FC` | bit `40`: apilado a 100 %, bit `10`: cascada |
+| `FC` | bit `40`: apilado a 100 % |
 
-Lo de polar, ternaria y cascada se vio en muy pocos archivos.
+Lo de polar y ternaria se vio en muy pocos archivos.
 
 ### Curva
 
 | Posición | Contenido |
 |---|---|
 | `04`, `23` | número de su columna y de su X |
-| `07`, `0B` | primer y último renglón que usa, desde 0 e incluidos |
+| `07`, `0B` | renglón en que empieza y renglón en que acaba, desde 0 y sin incluir el último. En una función, el segundo es el número de puntos |
 | `12`, `15` | estilo y grosor de la línea |
 | `14` | ancho de las cajas |
 | `17`, `18`, `19` | símbolo, su interior y su tamaño |
@@ -117,8 +121,11 @@ Lo de polar, ternaria y cascada se vio en muy pocos archivos.
 | `4D` | número de la X en los contornos de puntos sueltos, donde `23` es la Y |
 | `C2`, `D2`, `D0` | color de relleno, color de borde y grosor del borde |
 | `132`, `16A` | color del símbolo y de la línea |
+| `1BA` | siempre 1, quizá la escala de X |
+| `1C2`, `1CA` | escala y desfase de Y: Origin dibuja `y` × escala + desfase |
+| `1D2`, `1DA` | inicio y paso de X cuando no hay columna X |
 
-Los grosores y tamaños son enteros de 2 bytes y se dividen entre 500.
+Los grosores y tamaños son enteros de 2 bytes y se dividen entre 500. Los cinco campos desde `1BA` son números de 8 bytes. La escala de Y solo se vio distinta de 1 en dos curvas, y no sabemos qué unidad usa el desfase en un eje logarítmico.
 
 ### Rótulos
 
@@ -145,7 +152,8 @@ Una hoja vista como matriz se llama `VM…`. Sus opciones están en un XML compr
 ## Lo que falta
 
 - Gráficas 3D, polares, ternarias y de vectores.
-- Desfase entre curvas apiladas, cortes de eje, flechas y figuras sueltas.
+- Cortes de eje, flechas y figuras sueltas.
+- Celdas enmascaradas, que siguen en los datos y Origin puede no dibujar.
 - Color distinto en cada punto y relleno entre dos curvas.
 - Cajas agrupadas y otros valores de `0E`.
 - Las tablas de resultados que enlazan a otras hojas con `cell://`.

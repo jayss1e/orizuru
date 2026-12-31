@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Convierte proyectos de Origin (.opj y .opju) a Excel, CSV, JSON y gráficas en PDF, PNG, SVG o PGFPlots."""
-import argparse, bisect, csv, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import argparse, ast, bisect, csv, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice, zip_longest
 from pathlib import Path
@@ -472,8 +472,40 @@ def histograma(datos, capa):
     return [(ini + (k + .5) * paso, c) for k, c in enumerate(cuenta)], paso
 
 
+FUNCIONES = {"sqrt": math.sqrt, "exp": math.exp, "ln": math.log, "log": math.log10, "abs": abs, "sin": math.sin, "cos": math.cos, "tan": math.tan,
+             "asin": math.asin, "acos": math.acos, "atan": math.atan, "sinh": math.sinh, "cosh": math.cosh, "tanh": math.tanh}
+
+
+def evaluar(formula, xs):
+    """Los valores de una función de Origin, con None donde no existe. Da [] si usa algo que aquí no se conoce."""
+    def cuenta(n, x):
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float):
+            return float(n.value)
+        if isinstance(n, ast.Name) and n.id in ("x", "pi"):
+            return x if n.id == "x" else math.pi
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            v = cuenta(n.operand, x)
+            return -v if isinstance(n.op, ast.USub) else v
+        if isinstance(n, ast.BinOp) and type(n.op) in leer_opju.OPERA:
+            return leer_opju.OPERA[type(n.op)](cuenta(n.left, x), cuenta(n.right, x))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCIONES and len(n.args) == 1 and not n.keywords:
+            return FUNCIONES[n.func.id](cuenta(n.args[0], x))
+        raise SyntaxError
+    try:
+        arbol, sale = ast.parse(formula.lower().replace("^", "**").strip(), mode="eval").body, []
+        for x in xs:
+            try:
+                v = cuenta(arbol, x)
+                sale.append(v if isinstance(v, float) and abs(v) < 1e300 else None)
+            except (ValueError, ArithmeticError):  # fuera de su dominio
+                sale.append(None)
+        return sale if any(v is not None for v in sale) else []
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+
+
 def parece_apilada(capa, curvas):
-    """Origin no guarda el desfase donde se pueda leer, pero deja el eje mucho más alto que los datos."""
+    """En los .opj no se sabe el desfase de cada curva, pero Origin deja el eje mucho más alto que los datos."""
     y0, y1, x0, x1 = capa["y"]["min"], capa["y"]["max"], capa["x"]["min"], capa["x"]["max"]
     if len(curvas) < 3 or capa["y"]["escala"] or None in (y0, y1, x0, x1) or any(c["t"] != LINEA for c in curvas.values()):
         return False
@@ -572,9 +604,18 @@ def aligerar(pares, ejes, medida, linea):
             eps *= 1.1 if len(sal) < 2 * LIMITE else 1.5
     limpios = []
     for t in tramos:
-        z = [zona(p) for p, _ in t]
-        limpios.append([q for i, q in enumerate(t) if i in (0, len(t) - 1) or not any(
-            z[i][e] and z[i - 1][e] == z[i][e] == z[i + 1][e] for e in (0, 1))])
+        lados = [{(e, v) for e, v in enumerate(zona(p)) if v} for p, _ in t]
+        queda, comun, espera = [t[0]], lados[0], None  # comun: lados en que caen todos desde el último que se quedó
+        for q, l in zip(t[1:], lados[1:]):
+            if not comun & l and espera:  # aquí se rodea una esquina, sin este punto la recta cruzaría el dibujo
+                queda.append(espera[0])
+                comun, espera = espera[1], None
+            if comun & l:
+                comun, espera = comun & l, (q, l)
+            else:
+                queda.append(q)
+                comun, espera = l, None
+        limpios.append(queda + ([espera[0]] if espera else []))
     eps = .02
     while True:
         sal = []
@@ -764,15 +805,27 @@ def dibujar(g, dir_, columnas, completa=False):
                     if tiene_color(cu["color"]):
                         de[-1]["tinte"] = color(cu["color"], k - 1)
                     continue
+            if fu := cu.get("funcion"):
+                (ini, paso), n = (cu.get("desfase") or [1, 0, 1, 1])[2:], cu["filas"][1]
+                xs = [ini + paso * i for i in range(n)] if 1 < n <= 100000 else []
+                ys = evaluar(fu["formula"], xs)
+                if not xs or not ys:
+                    avisos.append(f"la función {fu['nombre']} no se pudo dibujar: {fu['formula']}")
+                    continue
+                x, y = ({"nombre": fu["nombre"], "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 0, "datos": q} for q in (xs, ys))
             columna = y  # la original, para reconocerla si trae barras de error
-            if y and cu.get("filas") and 0 <= cu["filas"][0] <= cu["filas"][1] and (cu["filas"][0] or cu["filas"][1] < len(y["datos"]) - 1):  # solo usa algunos renglones
+            if y and cu.get("filas") and cu["filas"][0] > cu["filas"][1] >= 0:  # Origin no le dibuja nada
+                continue
+            if y and cu.get("filas") and 0 <= cu["filas"][0] < cu["filas"][1] and (cu["filas"][0] or cu["filas"][1] < len(y["datos"])):  # solo usa algunos renglones
                 a, b = cu["filas"]
-                y = {**y, "datos": [v if a <= i <= b else None for i, v in enumerate(y["datos"])]}
-            if y and not x and not cu["x"]:  # sin columna X, Origin cuenta los renglones
-                x = {"nombre": "", "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 0, "datos": [float(i) for i in range(1, len(y["datos"]) + 1)]}
+                y = {**y, "datos": [v if a <= i < b else None for i, v in enumerate(y["datos"])]}
+            if y and not x and not cu["x"]:  # sin columna X, Origin cuenta los renglones desde un inicio y con un paso
+                ini, paso = (cu.get("desfase") or [1, 0, 1, 1])[2:]
+                x = {"nombre": "", "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 0, "datos": [ini + paso * i for i in range(len(y["datos"]))]}
                 a, b = capa["x"]["min"], capa["x"]["max"]
-                if t != CAJA and None not in (a, b) and len(x["datos"]) > 3 and sum(min(a, b) <= v <= max(a, b) for v in x["datos"]) < len(x["datos"]) / 2:
-                    avisos.append(f"la curva {k} no tiene columna X y aquí va por número de renglón, en Origin parece llevar otro inicio y otro paso")
+                c, d = capa["y"]["min"], capa["y"]["max"]
+                if t != CAJA and None not in (a, b, c, d) and len(x["datos"]) > 3 and sum(min(a, b) <= v <= max(a, b) and es_num(w) and min(c, d) <= w <= max(c, d) for v, w in zip(x["datos"], y["datos"])) < len(x["datos"]) / 2:
+                    avisos.append(f"la curva {k} no tiene columna X, aquí va por número de renglón y casi toda queda fuera de los ejes, conviene revisarla")
             como = capa.get("caja")
             if t == CAJA and y and como and como["caja"] == 2 and como["bigotes"] in (2, 4, 6, 7, 11):
                 if any(map(es_num, y["datos"])):
@@ -801,7 +854,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 c, est = color(cu["borde"], 0), f"{est}, line width={max(min(cu['grosor_borde'] or .5, 3), .2) / 2:g}pt"
             if any(q["tipo"] in (4, 5) for q in ((cu["relleno"],) if t in (COLUMNA, BARRA) else (cu["color_simbolo"],) if t in (PUNTOS, AMBOS) else ())):
                 avisos.append(f"la curva {k} tiene un color por punto, aquí sale de un solo color")
-            curvas[nc, k] = {"x": x, "y": y, "columna": columna, "t": t, "est": f"color={c}, {est}", "error": {}, "tinte": signo}
+            curvas[nc, k] = {"x": x, "y": y, "columna": columna, "sube": (cu.get("desfase") or [1, 0])[:2], "t": t, "est": f"color={c}, {est}", "error": {}, "tinte": signo}
     if not curvas:
         return None, resumir(avisos) or ["no tiene curvas"]
     vistos = []
@@ -859,7 +912,13 @@ def dibujar(g, dir_, columnas, completa=False):
                     rotulos = nombres
                 plots.append(dibujar_caja(c["y"]["datos"], c["lugar"], capa["caja"], c["cu"], f"color={c['tinte']}, line width=.5pt", c["dentro"], c["signo"], capa["y"]["escala"] in (1, 7, 8)))
                 continue
-            y, est, error = c["y"]["datos"], c["est"], None
+            y, est, error, (por, mas) = c["y"]["datos"], c["est"], None, c.get("sube") or (1, 0)
+            if (por, mas) != (1, 0):
+                if c["t"] not in (LINEA, PUNTOS, AMBOS, AREA) or capa["y"]["escala"]:
+                    avisos.append(f"la curva {k} va desplazada en Origin, aquí sale con sus valores reales")
+                    por, mas = 1, 0
+                else:
+                    y = [v * por + mas if es_num(v) else v for v in y]
             if c["t"] == HISTOGRAMA:
                 if not any(map(es_num, y)):
                     avisos.append(f"histograma sin datos numéricos en la capa {nc}")
@@ -873,7 +932,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 rotulos = rotulos or letreros
                 pares = list(zip(lugar, y))
                 if c["error"]:
-                    error = {e: [v if es_num(v) else 0 for v in d] for e, d in c["error"].items()}
+                    error = {e: [v * (abs(por) if e == "y" else 1) if es_num(v) else 0 for v in d] for e, d in c["error"].items()}
                     est += "".join(f", error bars/{e} dir=both, error bars/{e} explicit" for e in (error if not girada else ("yx"[e == "y"] for e in error))) + f", error bars/error bar style={{solid, draw={c['tinte']}}}"
                 if c["t"] in (COLUMNAS, BARRAS):  # cada una se dibuja desde cero y las primeras quedan encima
                     for i, (a, v) in enumerate(pares):
@@ -907,7 +966,7 @@ def dibujar(g, dir_, columnas, completa=False):
             if c["t"] in (LINEA, PUNTOS, AMBOS) and all(None not in q[:2] for q in ejes):
                 dentro_ = sum(es_num(p) and es_num(q) and min(ejes[0][:2]) <= p <= max(ejes[0][:2]) and min(ejes[1][:2]) <= q <= max(ejes[1][:2]) for p, q in pares)
                 if not dentro_ and any(es_num(p) and es_num(q) for p, q in pares):
-                    avisos.append(f"la curva {k} de la capa {nc} queda fuera de los ejes, en Origin puede ir con un desfase")
+                    avisos.append(f"la curva {k} de la capa {nc} queda fuera de los ejes" + ("" if capa["curvas"][k - 1].get("desfase") else ", en Origin puede ir con un desfase"))
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS):
                 pares = acotar(pares, ejes, c["t"] != PUNTOS)
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS, AREA) and (not completa or len(pares) > LIMITE):
@@ -930,7 +989,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 f.write(("x y ex ey\n" if error else "x y\n") + "".join(
                     f"{(v, a)[not girada]!r} {(a, v)[not girada]!r}{q}\n" if es_num(a) and es_num(v) else f"nan nan{' 0 0' if error else ''}\n" for (a, v), q in zip(pares, cola)))
             plots.insert(0 if c["t"] in (COLUMNAS, BARRAS) else len(plots), nota + f"  \\addplot[{est}, forget plot] table{'[x error=ex, y error=ey]' if error else ''} {{{dat}}}{chr(92) + 'closedcycle' if c['t'] == AREA else ''};\n")
-        if capa["cascada"] or parece_apilada(capa, mias):
+        if capa["cascada"] or not any(q.get("desfase") for q in capa["curvas"]) and parece_apilada(capa, mias):
             avisos.append("parece que en Origin las curvas van apiladas con un desfase, aquí salen con sus valores reales")
         # 3) ejes
         def auto(m):
@@ -1249,7 +1308,7 @@ def con_fechas(d):
 
 def texto_notas(d):
     notas = [f"== {n['nombre']} ==\n{n['texto']}\n" for n in d["notas"]]
-    notas += [f"== Función {f['nombre']} ==\ny = {f['formula']}, de {f['desde']} a {f['hasta']}\n" for f in d["funciones"]]
+    notas += [f"== Función {f['nombre']} ==\ny = {f['formula']}, de {f['desde']} a {f['hasta']}\n" if f["desde"] is not None else f"== Función {f['nombre']} ==\ny = {f['formula']}\n" for f in d["funciones"]]
     notas += [f"== Matriz {m['nombre']} ==\nX de {r.get('x1', '?')} a {r.get('x2', '?')}, Y de {r.get('y1', '?')} a {r.get('y2', '?')}\n" for m in d["matrices"] if (r := m.get("rango"))]
     if d["registro"].strip("\x00\r\n "):
         notas.append("== Registro de resultados ==\n" + d["registro"])

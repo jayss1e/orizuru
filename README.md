@@ -76,7 +76,8 @@ El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conver
 - Las gráficas 3D, polares y ternarias se omiten, con un aviso. En los `.opj` también los diagramas de caja.
 - Los puntos con un color distinto cada uno salen de un solo color, y el relleno entre dos curvas no sale. Casi siempre se avisa.
 - Los cortes de eje, las flechas y las figuras sueltas no salen, y por ahora no se avisa.
-- Las curvas apiladas salen sin el desfase que les pone Origin. Casi siempre se avisa.
+- En los `.opj`, las curvas apiladas salen sin el desfase que les pone Origin. Casi siempre se avisa. En los `.opju` sí se respeta.
+- En los `.opju`, los puntos enmascarados en Origin salen como los demás, sin aviso.
 - En los `.opj` algunas curvas usan solo una parte de sus renglones, y aquí salen completas. En los `.opju` sí se respeta.
 - Algunas columnas de fechas de los `.opj` todavía salen como el número interno de Origin.
 - Las escalas recíproca, de probabilidad y logit salen lineales, con un aviso.
@@ -88,7 +89,7 @@ Se ha probado con archivos de Origin 7 a 9.95. **Si tienes un `.opj` que falle o
 
 La lectura de los archivos es de [liborigin](https://github.com/gerlachs/liborigin), incluida en `liborigin/` sin cambios en el código (versión `b848dc5`, sin sus pruebas). Los archivos `.opj` de `pruebas/muestras/` vienen del mismo proyecto.
 
-La lectura de los `.opju` está en `leer_opju.py`, y el formato se describe en [FORMATO.md](FORMATO.md). La forma en que van comprimidos los números se tomó de las notas de [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov (licencia MIT). Lo que se guarda de cada gráfica se lee en los mismos lugares que describe liborigin para los `.opj`.
+La lectura de los `.opju` está en `leer_opju.py`, y el formato se describe en [FORMATO.md](FORMATO.md). La forma en que van comprimidos los números se tomó de las notas de [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov (licencia MIT), y el lugar del desfase de las curvas, de las de [quantized](https://github.com/pquarterman17/quantized) (licencia Apache 2.0). Lo que se guarda de cada gráfica se lee en los mismos lugares que describe liborigin para los `.opj`.
 
 En `pruebas/muestras/`, `textos-y-hojas.opju` es de Sikora y otros, [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), y `puntos-y-errores.opju` es de Meyer y otros, [10.5281/zenodo.5091658](https://doi.org/10.5281/zenodo.5091658). Los dos tienen licencia CC BY 4.0 y van sin cambios salvo el nombre.
 
