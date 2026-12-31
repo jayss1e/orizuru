@@ -211,7 +211,7 @@ def valores(b, ini, fin, otra=False, categorias=False):
 def textos(b, p, v):
     """Cambia cada lugar de texto por su texto, que está en un bloque comprimido tras la columna."""
     marca = b"_MSER_STRINGS_PSET\x05\x01"
-    k = b.find(marca, p, p + 1000)
+    k = b.find(marca, p, p + 1000 + 12 * len(v))  # si las celdas son fórmulas, en medio van sus resultados
     if k < 0:
         raise NoEntendido("sin bloque de textos")
     k += len(marca)
@@ -436,7 +436,7 @@ def bloques(b, p):
         n, que = len(r), ""
         if 190 < n < 300 and (NOMBRE_VENTANA.match(r) or n == 195 and NOMBRE_RARO.match(r)):
             que = "ventana"
-        elif 350 < n < 460 and 0x0A in (b[p - 1], b[p - 1] or b[p - 2]):
+        elif 350 < n < 460 and (0x0A in (b[p - 1], b[p - 1] or b[p - 2]) or b[p - 3:p] in (b"\0\0\0", b"\n\0\0")):
             que = "capa"
         elif 125 < n < 200 and NOMBRE_ROTULO.match(r, 0x46):
             que = "rotulo"
@@ -510,6 +510,9 @@ def rotular(capa, r, uno, dos):
         capa["leyenda"], capa["rect_leyenda"] = texto, rect
     elif n == "__BCO2" and len(dos) >= 0x30:
         capa["hist"] = [real(dos, 0x10), real(dos, 0x28), real(dos, 0x20)]
+        if len(dos) >= 0x44:  # cómo son sus diagramas de caja
+            capa["caja"] = {"bigotes": dos[0x0D], "caja": dos[0x0E], "por": real(dos, 0x30), "puntos": bool(dos[0x40] & 4), "atipicos": bool(dos[0x40] & 0x40),
+                            "sin_caja": bool(dos[0x42] & 0x80), "barra": bool(dos[0x43] & 2)}
     elif n == "&0":
         capa["cascada"] = True
     elif n == "ZCOLORS":
@@ -607,7 +610,7 @@ def graficas(b, p, donde, equis, fuentes):
             continue
         elif que == "capa":
             capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
-            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "desfase": [0, 0], "hist": [None] * 3,
+            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": bool(r[0xFC] & 0x10), "cien": bool(r[0xFC] & 0x40), "desfase": [0, 0], "hist": [None] * 3,
                      "leyenda": "", "textos": [], "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
             g["capas"].append(capa)
         elif capa and que == "rotulo":
@@ -626,7 +629,7 @@ def graficas(b, p, donde, equis, fuentes):
             capa["curvas"].append({"tipo": r[0x4C], "oculta": r[0x26] == 33, "datos": "T_" + dy, "datos_x": "T_" + dx if dx not in ("", dy) else "", "x": x, "y": y,
                                    "estilo": r[0x12], "grosor": corto(r, 0x15) / 500, "color": tinta(r, 0x16A), "color_simbolo": tinta(r, 0x132), "relleno": tinta(r, 0xC2), "area": r[0x1C] == 2, "tipo_area": r[0x1E],
                                    "borde": tinta(r, 0xD2), "grosor_borde": corto(r, 0xD0) / 500, "interior": r[0x18],
-                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500})
+                                   "simbolo": r[0x17], "tam": corto(r, 0x19) / 500, "ancho": r[0x14]})
             if r[0x4C] in MAPAS and (m := niveles(b, fin)):
                 z = fuentes.get(ny)
                 if isinstance(z, dict):

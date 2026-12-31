@@ -41,7 +41,7 @@ GRIEGAS = dict(zip("abgdezhqiklmnxoprstufcywGDQLXPSFYWjJV", [
     ("φ", "varphi"), ("ϑ", "vartheta"), ("ς", "varsigma")]))
 TEX = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "%": r"\%", "&": r"\&", "#": r"\#", "_": r"\_", "$": r"\$",
        "^": r"\^{}", "~": r"\textasciitilde{}", "°": r"$^\circ$", "²": r"$^2$", "³": r"$^3$", "¹": r"$^1$", "±": r"$\pm$",
-       "·": r"$\cdot$", "×": r"$\times$", "µ": r"$\mu$", "Å": r"\AA{}"}
+       "·": r"$\cdot$", "□": r"{\fboxsep=0pt\fbox{\rule{0pt}{1.1ex}\rule{1.1ex}{0pt}}}", "×": r"$\times$", "µ": r"$\mu$", "Å": r"\AA{}"}
 TEX |= {u: f"$\\{t}$" for u, t in GRIEGAS.values()}
 TEX |= {"▲": r"$\triangle$", "△": r"$\triangle$", "∆": r"$\Delta$", "Ω": r"$\Omega$", "−": "$-$", "≤": r"$\leq$", "≥": r"$\geq$", "≈": r"$\approx$",
         "∞": r"$\infty$", "→": r"$\to$", "←": r"$\leftarrow$", "⋅": r"$\cdot$", "∙": r"$\cdot$", "•": r"$\bullet$", "∂": r"$\partial$", "′": "$'$", "″": "$''$",
@@ -66,7 +66,7 @@ def cierre(s, i):
 
 def texto(s, tex=False, griega=False):
     out, i = [], 0
-    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", s).replace("\x7f", "□")  # en la fuente Symbol es el cuadrado de Ω/□
+    s = re.sub(r"[\x03-\x08\x0b\x0c\x0e-\x1f]", "", s).replace("\x7f", "□")  # en la fuente Symbol es el cuadrado de Ω/□
     while i < len(s):
         m = re.match(r"\\\(([ax]?)([0-9A-Fa-f]+)\)", s[i:])
         if m and (m[1] == "x" or m[2].isdigit()):
@@ -351,6 +351,7 @@ COLORES = ["000000", "FF0000", "00FF00", "0000FF", "00FFFF", "FF00FF", "FFFF00",
 LINEAS = ["solid", "dashed", "dotted", "dashdotted", "dashdotdotted", "densely dashed", "densely dotted", "densely dashdotted"]
 MARCAS = {1: "square*", 2: "*", 3: "triangle*", 4: "triangle*, mark options={rotate=180}", 5: "diamond*", 6: "+", 7: "x", 8: "asterisk"}
 LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA = 200, 201, 202, 203, 204, 215, 219
+CAJA = 206
 MAPA = -1  # mapas de color, contornos y mapas de calor
 COLUMNAS, BARRAS, ERROR_Y, ERROR_X = 213, 216, 231, 233  # las dos primeras van apiladas
 ANCHO = 15  # cm que ocupa la página de Origin
@@ -390,6 +391,63 @@ def nombre_leyenda(col):
     """En la leyenda Origin pone el comentario de la columna, y si no hay, su nombre."""
     c = next((p for p in col["comentario"].replace("\r", "").split("\n") if p.strip()), "")
     return texto(" ".join(c.split()), True) if c else titulo(col, True)
+
+
+def cuantil(v, p):
+    """Como lo calcula Origin: si cae justo entre dos datos, su promedio. v va ordenada."""
+    k = len(v) * p
+    i = math.ceil(k - 1e-9) - 1
+    return (v[i] + v[min(i + 1, len(v) - 1)]) / 2 if abs(k - round(k)) < 1e-9 else v[i]
+
+
+def dibujar_caja(datos, a, como, cu, trazo, dentro, signo, log):
+    """La caja, la barra o el intervalo que resume una columna, en el lugar a del eje X."""
+    v = sorted(d for d in datos if es_num(d) and (d > 0 or not log))
+    if not v:
+        return ""
+    media = sum(v) / len(v)
+    desv = math.sqrt(sum((d - media) ** 2 for d in v) / (len(v) - 1)) if len(v) > 1 else 0
+    q1, q2, q3 = (cuantil(v, p) for p in (.25, .5, .75))
+    if como["bigotes"] == 6:
+        lejos = como["por"] * (q3 - q1)
+        cerca = [d for d in v if q1 - lejos <= d <= q3 + lejos]
+        abajo, arriba = min(cerca[0], q1), max(cerca[-1], q3)
+    elif como["bigotes"] == 2:
+        abajo, arriba = q1, q3
+    else:  # 4 es la desviación estándar y 11 el error estándar
+        lejos = como["por"] * desv / (1 if como["bigotes"] == 4 else math.sqrt(len(v)))
+        abajo, arriba = media - lejos, media + lejos
+    if log:
+        abajo = max(abajo, v[0] / 10)
+    w = (cu.get("ancho") or 80) / 100 * (.95 if como["barra"] else .65) / 2
+    sale = []
+
+    def linea(x0, y0, x1, y1):
+        if (x0, y0) != (x1, y1):
+            sale.append(f"  \\draw[{trazo}] (axis cs:{x0!r},{y0!r}) -- (axis cs:{x1!r},{y1!r});\n")
+
+    def bloque(y0, y1):
+        sale.append(f"  \\draw[{trazo}{f', fill={dentro}' if dentro else ''}] (axis cs:{a - w!r},{y0!r}) rectangle (axis cs:{a + w!r},{y1!r});\n")
+    if como["barra"]:
+        bloque(v[0] / 10 if log else 0, media)
+        abajo = arriba if arriba <= media else media
+    elif como["sin_caja"]:
+        linea(a - w, media, a + w, media)
+    else:
+        bloque(q1, q3)
+        linea(a - w, q2, a + w, q2)
+    if como["barra"] or como["sin_caja"]:
+        linea(a, abajo, a, arriba)
+    else:
+        linea(a, abajo, a, q1)
+        linea(a, q3, a, arriba)
+    for y, sale_ in ((abajo, not como["barra"]), (arriba, True)):
+        if sale_ and (como["barra"] or como["sin_caja"] or not q1 <= y <= q3):
+            linea(a - w / 2, y, a + w / 2, y)
+    pts = [] if como["barra"] else v if como["puntos"] else [d for d in v if not abajo <= d <= arriba] if como["atipicos"] and como["bigotes"] == 6 else []
+    if pts:
+        sale.append(f"  \\addplot[only marks, mark=*, mark size=1pt, color={signo}, forget plot] coordinates {{{' '.join(f'({a!r},{d!r})' for d in pts)}}};\n")
+    return "".join(sale)
 
 
 def histograma(datos, capa):
@@ -699,6 +757,14 @@ def dibujar(g, dir_, columnas, completa=False):
                     if tiene_color(cu["color"]):
                         de[-1]["tinte"] = color(cu["color"], k - 1)
                     continue
+            como = capa.get("caja")
+            if t == CAJA and y and como and como["caja"] == 2 and como["bigotes"] in (2, 4, 6, 11):
+                if any(map(es_num, y["datos"])):
+                    c = color(cu["borde"] if tiene_color(cu["borde"]) and not como["sin_caja"] else cu["color"], 0)
+                    curvas[nc, k] = {"x": x, "y": y, "t": CAJA, "est": f"color={c}" + (f", fill={color(cu['relleno'], k - 1)}" if tiene_color(cu["relleno"]) else ""), "error": {}, "tinte": c, "cu": cu,
+                                     "lugar": sum(q["tipo"] == CAJA for q in capa["curvas"][:k]), "signo": color(cu["color_simbolo"], 0) if tiene_color(cu["color_simbolo"]) else c,
+                                     "dentro": color(cu["relleno"], k - 1) if tiene_color(cu["relleno"]) else None}
+                continue
             if t not in (LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA, COLUMNAS, BARRAS) or not y or not (x or t == HISTOGRAMA):
                 avisos.append(f"curva {k} de la capa {nc} omitida ({RAROS.get(t, f'tipo {t}')}, {libro or '?'} {cu['x']}/{cu['y']})")
                 continue
@@ -754,9 +820,28 @@ def dibujar(g, dir_, columnas, completa=False):
                                        (l * esc, -b * esc, (r - l) * esc, (b - t) * esc), fondo))
         if capa.get("barra") and (de := mapas or [(k, c) for (_, k), c in curvas.items() if c["t"] == MAPA]):
             cuerpo.append(dibujar_barra(de[0][1]["mapa"], capa["barra"], esc))
-        plots, barras, rotulos, suma = [], [k for k, c in mias.items() if c["t"] in (COLUMNA, BARRA)], None, {}
+        plots, barras, rotulos, suma, total = [], [k for k, c in mias.items() if c["t"] in (COLUMNA, BARRA)], None, {}, {}
+        # si cada serie tiene su propio lugar en X no se reparten el espacio
+        sitios = [{a for a, v in zip(posiciones(mias[k]["x"]["datos"], mias[k]["y"]["datos"], eje_x)[0], mias[k]["y"]["datos"]) if es_num(a) and es_num(v)} for k in barras]
+        solas = len(barras) > 1 and sum(map(len, sitios)) == len(set().union(*sitios))
+        if capa.get("cien"):  # Origin reparte cada barra apilada para que sume 100
+            for c in mias.values():
+                if c["t"] in (COLUMNAS, BARRAS):
+                    for a, v in zip(posiciones(c["x"]["datos"], c["y"]["datos"], eje_x)[0], c["y"]["datos"]):
+                        if es_num(a) and es_num(v):
+                            total[a - base] = total.get(a - base, 0) + v
         for k, c in mias.items():
             if c["t"] == MAPA:
+                continue
+            if c["t"] == CAJA:
+                if not rotulos and not eje_x["escala"]:
+                    cajas = [q for q in capa["curvas"] if q["tipo"] == CAJA]
+                    nombres = [v for v in (c["x"]["datos"] if c["x"] else []) if isinstance(v, str) and v]
+                    if len(nombres) != len(cajas):
+                        suyas = (columnas.get((re.sub(r"^[A-Z]_", "", q["datos"]), q["y"])) for q in cajas)
+                        nombres = [q and (q["largo"] or q["nombre"]) or "" for q in suyas]
+                    rotulos = nombres
+                plots.append(dibujar_caja(c["y"]["datos"], c["lugar"], capa["caja"], c["cu"], f"color={c['tinte']}, line width=.5pt", c["dentro"], c["signo"], capa["y"]["escala"] in (1, 7, 8)))
                 continue
             y, est, error = c["y"]["datos"], c["est"], None
             if c["t"] == HISTOGRAMA:
@@ -777,15 +862,17 @@ def dibujar(g, dir_, columnas, completa=False):
                 if c["t"] in (COLUMNAS, BARRAS):  # cada una se dibuja desde cero y las primeras quedan encima
                     for i, (a, v) in enumerate(pares):
                         if es_num(a) and es_num(v):
-                            suma[a] = suma.get(a, 0) + v
+                            suma[a] = suma.get(a, 0) + (v / total[a] * 100 if total.get(a) else v)
                             pares[i] = a, suma[a]
                     xs = sorted({a for a, _ in pares if es_num(a)})
                     w = .7 * min((q - p for p, q in zip(xs, xs[1:])), default=1)
                     est = f"{'xbar' if girada else 'ybar'}, bar width={w!r}, bar shift=0pt, {est}"
                 if k in barras:
                     xs = sorted({a for a, _ in pares if es_num(a)})
-                    w = .8 * min((q - p for p, q in zip(xs, xs[1:])), default=1) / len(barras)
-                    d = (barras.index(k) - (len(barras) - 1) / 2) * w
+                    if solas:
+                        xs = sorted(set().union(*sitios))
+                    w = .8 * min((q - p for p, q in zip(xs, xs[1:])), default=1) / (1 if solas else len(barras))
+                    d = 0 if solas else (barras.index(k) - (len(barras) - 1) / 2) * w
                     pares = [(a + d, v) if es_num(a) else (a, v) for a, v in pares]
                     est = f"{'xbar' if girada else 'ybar'}, bar width={w!r}, bar shift=0pt, {est}"
             ejes = [(capa[e]["min"], capa[e]["max"], capa[e]["escala"] in (1, 7, 8)) for e in "xy"]
@@ -846,6 +933,8 @@ def dibujar(g, dir_, columnas, completa=False):
             if letreros:
                 lista = ", ".join(f"{{{texto(v, True) or chr(92) + 'strut'}}}" for v in letreros)
                 ops.append(f"{dest}tick={{1,...,{len(letreros)}}}, {dest}ticklabels={{{lista}}}")
+                if dest == "x" and len(letreros) > 1 and max(len(v) for v in letreros) * .17 > (r - l) * esc / len(letreros):  # no caben derechos
+                    ops.append("xticklabel style={rotate=30, anchor=north east, inner sep=2pt}")
             elif e == "x" and marcas:
                 ops.append(f"{dest}tick={{{','.join(f'{v - base:.9g}' for v, _ in marcas)}}}, {dest}ticklabels={{{','.join(r for _, r in marcas)}}}")
             elif a["paso"] and not a["escala"] and None not in (a["min"], a["max"]) and 1 < abs((a["max"] - a["min"]) / a["paso"]) < 16:
@@ -886,7 +975,7 @@ def dibujar(g, dir_, columnas, completa=False):
             tx = texto(re.sub(r"%\(([\d.]+)[^)]*\)", lambda m: pedidas.append(m[1]) or "\1", tx), True)
             for p in pedidas:
                 tx = tx.replace("\1", nombre_leyenda((cual(p) or c)["y"]), 1)
-            forma = "area legend, " if c["t"] in (COLUMNA, BARRA, AREA, HISTOGRAMA, COLUMNAS, BARRAS) else ""
+            forma = "area legend, " if c["t"] in (COLUMNA, BARRA, AREA, HISTOGRAMA, COLUMNAS, BARRAS, CAJA) else ""
             ley.append(f"  \\addlegendimage{{{forma}{c['est']}}}\n  \\addlegendentry{{{tx}}}\n")
         if ley:
             ll, lt, lr, lb = capa["rect_leyenda"]
@@ -1045,7 +1134,8 @@ def cargar(ruta, codificacion):
         for i, h in enumerate(b["hojas"]):
             for c in h["columnas"]:
                 preparar(c)
-                columnas.setdefault((b["nombre"], c["nombre"]), c)
+                if not i:
+                    columnas[b["nombre"], c["nombre"]] = c
                 columnas[f"{b['nombre']}@{i + 1}", c["nombre"]] = c
             et = b["etiqueta"].strip()
             nombre = " ".join(" ".join(p for p in (b["nombre"], et if et != b["nombre"] else "", h["nombre"]) if p).split())
