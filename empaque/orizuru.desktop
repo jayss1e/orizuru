@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Orizuru
+Comment=Convierte archivos de Origin (.opj y .opju) a Excel, PDF y LaTeX
+Exec=orizuru -g %F
+Icon=orizuru
+Terminal=false
+Categories=Science;DataVisualization;
+MimeType=application/x-origin-project;

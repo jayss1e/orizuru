@@ -1102,7 +1102,7 @@ def precompilado():
         return None
     real = Path(tex).resolve()
     clave = hashlib.sha1(f"{PREAMBULO}{real}{real.stat().st_mtime}".encode()).hexdigest()[:12]
-    cache = Path(os.environ.get("LOCALAPPDATA" if WINDOWS else "XDG_CACHE_HOME") or Path.home() / ".cache") / "convertidor-origin"
+    cache = Path(os.environ.get("LOCALAPPDATA" if WINDOWS else "XDG_CACHE_HOME") or Path.home() / ".cache") / "orizuru"
     fmt = cache / f"pre-{clave}.fmt"
     with CANDADO:
         try:
@@ -1120,7 +1120,7 @@ def precompilado():
             return None  # se compila de la forma normal
 
 
-RUTA_RARA = "la carpeta del programa tiene letras que LaTeX no acepta en este Windows, muévela a otra, por ejemplo C:\\convertidor"
+RUTA_RARA = "la carpeta del programa tiene letras que LaTeX no acepta en este Windows, muévela a otra, por ejemplo C:\\orizuru"
 
 
 def ruta_apta(ruta):
@@ -1405,10 +1405,10 @@ def main():
     p = argparse.ArgumentParser(description="Convierte archivos .opj y .opju de Origin. Sin argumentos abre la ventana, y sin -f pregunta a qué formatos.",
                                 formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False,
                                 epilog="formatos:\n" + "\n".join(f"  {k:5} {v}" for k, v in FORMATOS.items()) +
-                                "\n\nejemplos:\n  convertir-opj datos.opj -f xlsx\n  convertir-opj datos.opj -f csv --hojas Book1,Book3 --columnas A,F\n  convertir-opj datos.opj -f png,svg --graficas Graph1\n  convertir-opj *.opj -f todo -o ~/salida")
+                                "\n\nejemplos:\n  orizuru datos.opj -f xlsx\n  orizuru datos.opj -f csv --hojas Book1,Book3 --columnas A,F\n  orizuru datos.opj -f png,svg --graficas Graph1\n  orizuru *.opj -f todo -o ~/salida")
     p.add_argument("archivos", nargs="*", type=Path, metavar="archivo.opj")
     p.add_argument("-h", "--help", "--ayuda", action="help", help="muestra esta ayuda")
-    p.add_argument("--version", action="version", version=f"convertir-opj {VERSION}")
+    p.add_argument("--version", action="version", version=f"orizuru {VERSION}")
     p.add_argument("-g", "--ventana", action="store_true", help="abre el archivo en la ventana")
     p.add_argument("-f", "--formatos", type=leer_formatos, metavar="LISTA", help="formatos separados por comas, o «todo»")
     p.add_argument("-l", "--lista", action="store_true", help="solo muestra lo que contiene el archivo")
@@ -1429,7 +1429,7 @@ def main():
         try:
             from ventana import abrir
         except ImportError as e:
-            sys.exit(f"La ventana necesita PySide6 ({e}). El comando funciona sin él, mira convertir-opj --ayuda")
+            sys.exit(f"La ventana necesita PySide6 ({e}). El comando funciona sin él, mira orizuru --ayuda")
         sys.exit(abrir(a.archivos))
     if not a.formatos and not a.lista:
         if sys.stdin.isatty():

@@ -1,10 +1,12 @@
-CONVERTIDOR DE ORIGIN PARA WINDOWS
+ORIZURU PARA WINDOWS
+
+Convierte archivos de Origin a Excel, PDF y LaTeX.
 
 1. Descomprime el .zip completo.
-2. Abre "Convertidor de Origin.exe".
+2. Abre "Orizuru.exe".
 
-No hay que instalar nada más. Desde la terminal se usa convertir-opj.exe,
-con "convertir-opj.exe --ayuda" se ven las opciones.
+No hay que instalar nada más. Desde la terminal se usa orizuru-consola.exe,
+con "orizuru-consola.exe --ayuda" se ven las opciones.
 
 Si Windows muestra "Windows protegió su PC", es porque el programa no está
 firmado. En "Más información" aparece "Ejecutar de todas formas".

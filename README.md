@@ -1,8 +1,8 @@
-# Convertidor de Origin
+# <img src="icono.svg" width="72" align="center" alt=""> Orizuru
 
 *[English](README.en.md)*
 
-Convierte proyectos de Origin (`.opj` y `.opju`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos.
+Una orizuru es la grulla de papel: una hoja que se vuelve figura. Este programa convierte proyectos de Origin (`.opj` y `.opju`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos.
 
 ![Vista previa de una gráfica](capturas/grafica.png)
 
@@ -59,16 +59,16 @@ update-desktop-database ~/.local/share/applications
 ## Uso
 
 ```bash
-convertir-opj                       # abre la ventana
-convertir-opj -g datos.opj          # abre el archivo en la ventana
-convertir-opj datos.opj             # pregunta a qué formatos
-convertir-opj datos.opj -l          # muestra lo que contiene
-convertir-opj datos.opj -f xlsx,pdf
-convertir-opj datos.opj -f csv --hojas Book1,Book3 --columnas A,F
-convertir-opj *.opj -f todo -o ~/salida
+orizuru                       # abre la ventana
+orizuru -g datos.opj          # abre el archivo en la ventana
+orizuru datos.opj             # pregunta a qué formatos
+orizuru datos.opj -l          # muestra lo que contiene
+orizuru datos.opj -f xlsx,pdf
+orizuru datos.opj -f csv --hojas Book1,Book3 --columnas A,F
+orizuru *.opj -f todo -o ~/salida
 ```
 
-El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conversión anterior. Todas las opciones están en `convertir-opj --ayuda`.
+El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conversión anterior. Todas las opciones están en `orizuru --ayuda`. El comando anterior, `convertir-opj`, sigue funcionando.
 
 ## Límites
 
@@ -92,5 +92,7 @@ La lectura de los archivos es de [liborigin](https://github.com/gerlachs/liborig
 La lectura de los `.opju` está en `leer_opju.py`, y el formato se describe en [FORMATO.md](FORMATO.md). La forma en que van comprimidos los números se tomó de las notas de [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov (licencia MIT), y el lugar del desfase de las curvas, de las de [quantized](https://github.com/pquarterman17/quantized) (licencia Apache 2.0). Lo que se guarda de cada gráfica se lee en los mismos lugares que describe liborigin para los `.opj`.
 
 En `pruebas/muestras/`, `textos-y-hojas.opju` es de Sikora y otros, [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), y `puntos-y-errores.opju` es de Meyer y otros, [10.5281/zenodo.5091658](https://doi.org/10.5281/zenodo.5091658). Los dos tienen licencia CC BY 4.0 y van sin cambios salvo el nombre.
+
+El logo es de jayss1e y va con la misma licencia.
 
 Licencia GPL 3 o posterior. Origin es una marca de OriginLab Corporation. Este proyecto no tiene relación con esa empresa.

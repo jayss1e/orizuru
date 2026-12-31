@@ -110,18 +110,18 @@ class Imagen(QWidget):
 class Ventana(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Convertidor de Origin")
+        self.setWindowTitle("Orizuru")
         self.setWindowIcon(QIcon(str(ICONO)))
         self.setAcceptDrops(True)
         self.resize(1280, 780)
-        self.ajustes = QSettings("convertidor-origin", "ventana")
+        self.ajustes = QSettings("orizuru", "ventana")
         self.hilos = QThreadPool(self)
         self.tareas = set()
         self.ruta = self.d = self.ultima = None
         self.tablas, self.columnas, self.g_listas = [], {}, {}
         self.vez = self.vez_g = 0
         self.ocupada = False
-        self.tmp = Path(tempfile.mkdtemp(prefix="convertidor-origin-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="orizuru-"))
         self.espera = QTimer(self, singleShot=True, interval=250)
         self.espera.timeout.connect(self.ensayar)
         self.espera_g = QTimer(self, singleShot=True, interval=700)
@@ -674,8 +674,8 @@ def en_espanol(app):
 
 def abrir(archivos):
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("Convertidor de Origin")
-    app.setDesktopFileName("convertidor-origin")
+    app.setApplicationName("Orizuru")
+    app.setDesktopFileName("orizuru")
     en_espanol(app)
     ventanas = []
     for a in archivos or [None]:

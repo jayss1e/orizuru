@@ -26,7 +26,7 @@ POPPLER = "26.09.0-0"
 TEXLIVE = "https://mirrors.ctan.org/systems/texlive/tlnet/archive"
 VERSION = motor.VERSION
 trabajo = Path(sys.argv[1]).resolve()
-bajadas, sal = trabajo / "bajadas", trabajo / f"convertidor-origin-{VERSION}-windows"
+bajadas, sal = trabajo / "bajadas", trabajo / f"orizuru-{VERSION}-windows"
 SUMAS = Path(__file__).with_name("sumas.txt")
 
 
@@ -267,8 +267,8 @@ def compilar():
     (gen / "icono.rc").write_text('1 ICON "icono.ico"\n')
     correr(*zig, "rc", "icono.rc", "icono.res", cwd=gen)
     c = Path(__file__).with_name("lanzador.c")
-    correr(*zig, "cc", *destino, "-DVENTANA", "-Wl,--subsystem,windows", c, gen / "icono.res", "-o", sal / "Convertidor de Origin.exe")
-    correr(*zig, "cc", *destino, c, gen / "icono.res", "-o", sal / "convertir-opj.exe")
+    correr(*zig, "cc", *destino, "-DVENTANA", "-Wl,--subsystem,windows", c, gen / "icono.res", "-o", sal / "Orizuru.exe")
+    correr(*zig, "cc", *destino, c, gen / "icono.res", "-o", sal / "orizuru-consola.exe")
     for basura in [*sal.glob("*.pdb"), *app.glob("*.pdb")]:
         basura.unlink()
 
@@ -278,7 +278,7 @@ def principal():
     if sal.exists():
         shutil.rmtree(sal)
     (sal / "app").mkdir(parents=True)
-    for f in ("motor.py", "leer_opju.py", "mapa.py", "ventana.py", "convertir-opj", "icono.svg"):
+    for f in ("motor.py", "leer_opju.py", "mapa.py", "ventana.py", "orizuru", "icono.svg"):
         shutil.copy(RAIZ / f, sal / "app")
     shutil.copy(RAIZ / "LICENSE", sal / "LICENSE.txt")
     # con fin de línea de Windows

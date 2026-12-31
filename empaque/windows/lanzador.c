@@ -21,9 +21,9 @@ static int correr(void)
     else while (*a && *a != L' ' && *a != L'\t') a++;
 
 #ifdef VENTANA
-    const wchar_t *forma = L"\"%ls%ls\" \"%lsapp\\convertir-opj\" -g%ls", *python = L"python\\pythonw.exe";
+    const wchar_t *forma = L"\"%ls%ls\" \"%lsapp\\orizuru\" -g%ls", *python = L"python\\pythonw.exe";
 #else
-    const wchar_t *forma = L"\"%ls%ls\" \"%lsapp\\convertir-opj\"%ls", *python = L"python\\python.exe";
+    const wchar_t *forma = L"\"%ls%ls\" \"%lsapp\\orizuru\"%ls", *python = L"python\\python.exe";
 #endif
     if (wcslen(aqui) * 2 + wcslen(a) + 80 >= LARGO) return 1;
     swprintf(orden, LARGO, forma, aqui, python, aqui, a);
@@ -34,7 +34,7 @@ static int correr(void)
     if (!CreateProcessW(NULL, orden, NULL, NULL, TRUE, 0, NULL, NULL, &s, &p)) {
 #ifdef VENTANA
         MessageBoxW(NULL, L"No se encontró la carpeta \"python\". Descomprime el archivo .zip completo antes de abrir el programa.",
-                    L"Convertidor de Origin", MB_ICONERROR);
+                    L"Orizuru", MB_ICONERROR);
 #else
         fwprintf(stderr, L"No se encontro la carpeta \"python\" junto al programa.\n");
 #endif

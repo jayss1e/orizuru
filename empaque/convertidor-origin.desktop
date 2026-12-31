@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Convertidor de Origin
-Comment=Convierte archivos .opj a Excel, CSV y gráficas
-Exec=convertir-opj -g %F
-Icon=convertidor-origin
-Terminal=false
-Categories=Science;DataVisualization;
-MimeType=application/x-origin-project;

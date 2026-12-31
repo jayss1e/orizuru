@@ -1,8 +1,8 @@
-# Origin project converter
+# <img src="icono.svg" width="72" align="center" alt=""> Orizuru
 
 *[Español](README.md)*
 
-Converts Origin projects (`.opj` and `.opju`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in Spanish for now.
+An orizuru is the paper crane: a sheet that becomes a figure. This program converts Origin projects (`.opj` and `.opju`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in Spanish for now.
 
 ![Graph preview](capturas/grafica.png)
 
@@ -41,10 +41,10 @@ cmake --install build --prefix ~/.local
 ## Usage
 
 ```bash
-convertir-opj                       # open the window
-convertir-opj data.opj -l           # list the contents
-convertir-opj data.opj -f xlsx,pdf  # choose formats ("todo" means all)
-convertir-opj data.opj -f csv --hojas Book1 --columnas A,F   # some sheets and columns
+orizuru                       # open the window
+orizuru data.opj -l           # list the contents
+orizuru data.opj -f xlsx,pdf  # choose formats ("todo" means all)
+orizuru data.opj -f csv --hojas Book1 --columnas A,F   # some sheets and columns
 ```
 
 Output goes to `data_convertido/`. Earlier conversions are never overwritten.
@@ -71,5 +71,7 @@ Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in
 `.opju` files are read by `leer_opju.py`, and [FORMATO.en.md](FORMATO.en.md) describes the format. How the numbers are compressed was taken from the notes of [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) by I. Radulov (MIT license), and the location of the curve offset from those of [quantized](https://github.com/pquarterman17/quantized) (Apache 2.0 license). Graph settings are read from the same positions liborigin describes for `.opj` files.
 
 In `pruebas/muestras/`, `textos-y-hojas.opju` is by Sikora et al., [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), and `puntos-y-errores.opju` is by Meyer et al., [10.5281/zenodo.5091658](https://doi.org/10.5281/zenodo.5091658). Both are licensed CC BY 4.0 and unchanged except for their names.
+
+The logo is by jayss1e, under the same license.
 
 GPL 3 or later. Origin is a trademark of OriginLab Corporation. This project is not affiliated with it.
