@@ -20,6 +20,7 @@ Una orizuru es la grulla de papel: una hoja que se vuelve figura. Este programa 
 Ya hay otros programas libres que leen archivos de Origin, y según lo que necesites te puede convenir más uno de ellos:
 
 - [LabPlot](https://labplot.org) importa proyectos de Origin, con gráficas. Es lo mejor si quieres seguir analizando los datos ahí.
+- [Exodus](https://github.com/john-athan/exodus) abre, edita y guarda proyectos `.opj` y `.opju`, con gráficas, en Mac, Windows y el navegador. Es lo mejor si quieres seguir trabajando en el mismo archivo.
 - [Altaxo](https://github.com/Altaxo/Altaxo) es un programa de análisis para Windows que importa los datos de `.opj` y `.opju`.
 - [quantized](https://github.com/pquarterman17/quantized) es un programa de análisis que lee `.opj` y `.opju`, con gráficas, y convierte los datos a CSV y Excel. Está en inglés y también documenta el formato.
 - [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) saca los números a CSV, también de `.opju` y de gráficas pegadas en Word o PowerPoint.
@@ -34,22 +35,53 @@ Hace falta Python 3.10 o posterior, CMake y un compilador de C++17. Lo demás es
 - **PySide6**, para la ventana.
 - **TeX Live con PGFPlots** (`pdflatex`) y **Poppler** (`pdftocairo`), para las gráficas.
 
-En Arch Linux:
+Estos comandos instalan todo, también lo opcional.
+
+**Arch Linux**
 
 ```bash
-sudo pacman -S --needed cmake gcc python pyside6 poppler texlive-latexextra texlive-pictures texlive-fontsrecommended
+sudo pacman -S --needed git cmake gcc python pyside6 poppler texlive-latexextra texlive-pictures texlive-fontsrecommended
 ```
 
-Para compilar e instalar en tu carpeta personal:
+**Ubuntu 26.04 y Debian 13**
 
 ```bash
+sudo apt install git build-essential cmake python3 python3-pyside6.qtwidgets poppler-utils lmodern texlive-latex-extra texlive-pictures texlive-fonts-recommended
+```
+
+**Ubuntu 24.04**
+
+```bash
+sudo apt install git build-essential cmake python3 python3-pip libxcb-cursor0 poppler-utils lmodern texlive-latex-extra texlive-pictures texlive-fonts-recommended
+pip install --user --break-system-packages PySide6
+```
+
+Ubuntu 24.04 no tiene PySide6 en sus paquetes, por eso se instala con `pip`, solo para tu usuario. Si no necesitas la ventana, sáltate ese paso.
+
+**Fedora**
+
+```bash
+sudo dnf install git cmake gcc-c++ python3 python3-pyside6 poppler-utils texlive-latex texlive-standalone texlive-pgfplots texlive-lm texlive-collection-fontsrecommended
+```
+
+**openSUSE Tumbleweed**
+
+```bash
+sudo zypper install git cmake gcc-c++ python3 python3-pyside6 poppler-tools texlive-latex texlive-standalone texlive-pgfplots texlive-lm
+```
+
+Después, en cualquier distribución, para descargar, compilar e instalar en tu carpeta personal:
+
+```bash
+git clone https://github.com/jayss1e/orizuru
+cd orizuru
 cmake -B build
 cmake --build build
 ctest --test-dir build
 cmake --install build --prefix ~/.local
 ```
 
-`~/.local/bin` debe estar en tu `PATH`. Para abrir los `.opj` con doble clic:
+`~/.local/bin` debe estar en tu `PATH`. Si el comando `orizuru` no aparece, cierra sesión y vuelve a entrar. Para abrir los `.opj` con doble clic:
 
 ```bash
 update-mime-database ~/.local/share/mime

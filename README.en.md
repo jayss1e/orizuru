@@ -20,6 +20,7 @@ An orizuru is the paper crane: a sheet that becomes a figure. This program conve
 Other free programs read Origin files, and one of them may suit you better:
 
 - [LabPlot](https://labplot.org) imports Origin projects, graphs included. It is the best choice if you want to keep analysing the data there.
+- [Exodus](https://github.com/john-athan/exodus) opens, edits and saves `.opj` and `.opju` projects, graphs included, on Mac, Windows and in the browser. It is the best choice if you want to keep working on the same file.
 - [Altaxo](https://github.com/Altaxo/Altaxo) is an analysis program for Windows that imports the data of `.opj` and `.opju` files.
 - [quantized](https://github.com/pquarterman17/quantized) is an analysis program that reads `.opj` and `.opju` files, graphs included, and converts the data to CSV and Excel. It also documents the format.
 - [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) extracts the numbers to CSV, also from `.opju` files and from graphs embedded in Word or PowerPoint.
@@ -31,11 +32,57 @@ This one is a direct converter: open the file, choose sheets, columns, graphs an
 
 You need Python 3.10 or later, CMake and a C++17 compiler. Optional: PySide6 for the window, and TeX Live with PGFPlots plus Poppler (`pdftocairo`) for the graphs.
 
+These commands install everything, including the optional parts.
+
+**Arch Linux**
+
 ```bash
+sudo pacman -S --needed git cmake gcc python pyside6 poppler texlive-latexextra texlive-pictures texlive-fontsrecommended
+```
+
+**Ubuntu 26.04 and Debian 13**
+
+```bash
+sudo apt install git build-essential cmake python3 python3-pyside6.qtwidgets poppler-utils lmodern texlive-latex-extra texlive-pictures texlive-fonts-recommended
+```
+
+**Ubuntu 24.04**
+
+```bash
+sudo apt install git build-essential cmake python3 python3-pip libxcb-cursor0 poppler-utils lmodern texlive-latex-extra texlive-pictures texlive-fonts-recommended
+pip install --user --break-system-packages PySide6
+```
+
+Ubuntu 24.04 does not package PySide6, so it is installed with `pip`, only for your user. Skip that step if you do not need the window.
+
+**Fedora**
+
+```bash
+sudo dnf install git cmake gcc-c++ python3 python3-pyside6 poppler-utils texlive-latex texlive-standalone texlive-pgfplots texlive-lm texlive-collection-fontsrecommended
+```
+
+**openSUSE Tumbleweed**
+
+```bash
+sudo zypper install git cmake gcc-c++ python3 python3-pyside6 poppler-tools texlive-latex texlive-standalone texlive-pgfplots texlive-lm
+```
+
+Then, on any distribution, download, build and install it in your home folder:
+
+```bash
+git clone https://github.com/jayss1e/orizuru
+cd orizuru
 cmake -B build
 cmake --build build
 ctest --test-dir build
 cmake --install build --prefix ~/.local
+```
+
+`~/.local/bin` must be in your `PATH`. If the `orizuru` command is not found, log out and back in. To open `.opj` files with a double click:
+
+```bash
+update-mime-database ~/.local/share/mime
+update-desktop-database ~/.local/share/applications
 ```
 
 ## Usage
