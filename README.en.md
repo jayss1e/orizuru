@@ -17,9 +17,11 @@ Converts Origin projects (`.opj` and `.opju`) to Excel, CSV and other formats wi
 
 ## How it differs
 
-Other free programs read `.opj` files, and one of them may suit you better:
+Other free programs read Origin files, and one of them may suit you better:
 
 - [LabPlot](https://labplot.org) imports Origin projects, graphs included. It is the best choice if you want to keep analysing the data there.
+- [Altaxo](https://github.com/Altaxo/Altaxo) is an analysis program for Windows that imports the data of `.opj` and `.opju` files.
+- [quantized](https://github.com/pquarterman17/quantized) is an analysis program that reads `.opj` and `.opju` files, graphs included, and converts the data to CSV and Excel. It also documents the format.
 - [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) extracts the numbers to CSV, also from `.opju` files and from graphs embedded in Word or PowerPoint.
 - [Ropj](https://github.com/aitap/Ropj) reads the data from R.
 
@@ -49,7 +51,7 @@ Output goes to `data_convertido/`. Earlier conversions are never overwritten.
 
 ## Limitations
 
-- The `.opju` format is undocumented and was worked out by comparing files. It has been tested with 447 public files, but check your data. If something is missing, the free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`.
+- OriginLab does not document the `.opju` format. It is read here using what was worked out by comparing files, described in [FORMATO.md](FORMATO.md) (in Spanish). It has been tested with 447 public files, but check your data. If something is missing, the free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`.
 - 3D, polar and ternary graphs are skipped, with a warning. So are box charts in `.opj` files.
 - Points coloured one by one are drawn in a single colour, and fills between two curves are left out, usually with a warning.
 - Axis breaks, arrows and loose shapes are left out, for now without a warning.
@@ -65,7 +67,7 @@ Tested with files from Origin 7 to 9.95. If you have an `.opj` that fails, or on
 
 Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in `liborigin/` with its source unchanged (commit `b848dc5`, without its tests). The `.opj` files in `pruebas/muestras/` come from the same project.
 
-`.opju` files are read by `leer_opju.py`. How the numbers are compressed was taken from the notes of [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) by I. Radulov (MIT license). Graph settings are read from the same positions liborigin describes for `.opj` files.
+`.opju` files are read by `leer_opju.py`, and [FORMATO.md](FORMATO.md) (in Spanish) describes the format. How the numbers are compressed was taken from the notes of [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) by I. Radulov (MIT license). Graph settings are read from the same positions liborigin describes for `.opj` files.
 
 In `pruebas/muestras/`, `textos-y-hojas.opju` is by Sikora et al., [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), and `puntos-y-errores.opju` is by Meyer et al., [10.5281/zenodo.5091658](https://doi.org/10.5281/zenodo.5091658). Both are licensed CC BY 4.0 and unchanged except for their names.
 

@@ -17,9 +17,11 @@ Convierte proyectos de Origin (`.opj` y `.opju`) a Excel, CSV y otros formatos s
 
 ## En qué se distingue
 
-Ya hay otros programas libres que leen `.opj`, y según lo que necesites te puede convenir más uno de ellos:
+Ya hay otros programas libres que leen archivos de Origin, y según lo que necesites te puede convenir más uno de ellos:
 
 - [LabPlot](https://labplot.org) importa proyectos de Origin, con gráficas. Es lo mejor si quieres seguir analizando los datos ahí.
+- [Altaxo](https://github.com/Altaxo/Altaxo) es un programa de análisis para Windows que importa los datos de `.opj` y `.opju`.
+- [quantized](https://github.com/pquarterman17/quantized) es un programa de análisis que lee `.opj` y `.opju`, con gráficas, y convierte los datos a CSV y Excel. Está en inglés y también documenta el formato.
 - [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) saca los números a CSV, también de `.opju` y de gráficas pegadas en Word o PowerPoint.
 - [Ropj](https://github.com/aitap/Ropj) lee los datos desde R.
 
@@ -70,7 +72,7 @@ El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conver
 
 ## Límites
 
-- El formato `.opju` no está documentado y se descifró comparando archivos. Se ha probado con 447 archivos públicos, pero conviene revisar los datos. Si algo no sale, [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardar el archivo como `.opj`.
+- OriginLab no documenta el formato `.opju`, y aquí se lee con lo que se dedujo comparando archivos, descrito en [FORMATO.md](FORMATO.md). Se ha probado con 447 archivos públicos, pero conviene revisar los datos. Si algo no sale, [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardar el archivo como `.opj`.
 - Las gráficas 3D, polares y ternarias se omiten, con un aviso. En los `.opj` también los diagramas de caja.
 - Los puntos con un color distinto cada uno salen de un solo color, y el relleno entre dos curvas no sale. Casi siempre se avisa.
 - Los cortes de eje, las flechas y las figuras sueltas no salen, y por ahora no se avisa.
@@ -86,7 +88,7 @@ Se ha probado con archivos de Origin 7 a 9.95. **Si tienes un `.opj` que falle o
 
 La lectura de los archivos es de [liborigin](https://github.com/gerlachs/liborigin), incluida en `liborigin/` sin cambios en el código (versión `b848dc5`, sin sus pruebas). Los archivos `.opj` de `pruebas/muestras/` vienen del mismo proyecto.
 
-La lectura de los `.opju` está en `leer_opju.py`. La forma en que van comprimidos los números se tomó de las notas de [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov (licencia MIT). Lo que se guarda de cada gráfica se lee en los mismos lugares que describe liborigin para los `.opj`.
+La lectura de los `.opju` está en `leer_opju.py`, y el formato se describe en [FORMATO.md](FORMATO.md). La forma en que van comprimidos los números se tomó de las notas de [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov (licencia MIT). Lo que se guarda de cada gráfica se lee en los mismos lugares que describe liborigin para los `.opj`.
 
 En `pruebas/muestras/`, `textos-y-hojas.opju` es de Sikora y otros, [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), y `puntos-y-errores.opju` es de Meyer y otros, [10.5281/zenodo.5091658](https://doi.org/10.5281/zenodo.5091658). Los dos tienen licencia CC BY 4.0 y van sin cambios salvo el nombre.
 
