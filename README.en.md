@@ -1,0 +1,65 @@
+# Origin project converter
+
+*[Español](README.md)*
+
+Converts Origin projects (`.opj`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in Spanish for now.
+
+![Graph preview](capturas/grafica.png)
+
+## Features
+
+- **Data:** `xlsx`, `csv`, `txt`, `tsv`, `dat` and `json`, with column names, units and formulas.
+- **Graphs:** `pdf`, `png`, `svg` and `tex`, with axes, legends, text labels, multiple layers and double axes.
+- **Real preview:** the window shows the files that will be created, with their content and size. The graphs you see are the ones that get saved.
+- **Large curves:** LaTeX only receives the points that change the drawing. Data files always contain all of them.
+
+![Choosing sheets and columns](capturas/datos.png)
+
+## How it differs
+
+Other free programs read `.opj` files, and one of them may suit you better:
+
+- [LabPlot](https://labplot.org) imports Origin projects, graphs included. It is the best choice if you want to keep analysing the data there.
+- [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) extracts the numbers to CSV, also from `.opju` files and from graphs embedded in Word or PowerPoint.
+- [Ropj](https://github.com/aitap/Ropj) reads the data from R.
+
+This one is a direct converter: open the file, choose sheets, columns, graphs and formats, see the result and save it. What I did not find elsewhere is recovering the graphs as PGFPlots code, ready to edit and use in a thesis or paper.
+
+## Installation
+
+You need Python 3.10 or later, CMake and a C++17 compiler. Optional: PySide6 for the window, and TeX Live with PGFPlots plus Poppler (`pdftocairo`) for the graphs.
+
+```bash
+cmake -B build
+cmake --build build
+ctest --test-dir build
+cmake --install build --prefix ~/.local
+```
+
+## Usage
+
+```bash
+convertir-opj                       # open the window
+convertir-opj data.opj -l           # list the contents
+convertir-opj data.opj -f xlsx,pdf  # choose formats ("todo" means all)
+convertir-opj data.opj -f csv --hojas Book1 --columnas A,F   # some sheets and columns
+```
+
+Output goes to `data_convertido/`. Earlier conversions are never overwritten.
+
+## Limitations
+
+- `.opju` files are not supported. The free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save them as `.opj`, and origin_data_rescue can extract their numbers.
+- 3D graphs, colour maps, contours and error bars are skipped, with a warning.
+- Stacked curves lose the offset Origin applies. The warning relies on a heuristic and may be missing.
+- Dates are written as Origin's internal number, with a warning.
+- Reciprocal, probability and logit scales are drawn as linear, with a warning.
+- Scatter plots with more than 5000 points are simplified, and the warning says by how much.
+
+Tested with files from Origin 7 to 9.95. If you have an `.opj` that fails, or one with a feature from this list, please open an issue. Sample files you are allowed to share help the most.
+
+## Credits and license
+
+Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in `liborigin/` with its source unchanged (commit `b848dc5`, without its tests). The files in `pruebas/muestras/` come from the same project.
+
+GPL 3 or later. Origin is a trademark of OriginLab Corporation. This project is not affiliated with it.

@@ -1,0 +1,86 @@
+# Convertidor de Origin
+
+*[English](README.en.md)*
+
+Convierte proyectos de Origin (`.opj`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos.
+
+![Vista previa de una gráfica](capturas/grafica.png)
+
+## Qué hace
+
+- **Datos:** `xlsx`, `csv`, `txt`, `tsv`, `dat` y `json`, con nombres, unidades y fórmulas de las columnas.
+- **Gráficas:** `pdf`, `png`, `svg` y `tex`, con ejes, leyendas, textos, varias capas y doble eje.
+- **Vista previa real:** la ventana enseña los archivos que se van a crear, con su contenido y su tamaño. Las gráficas que ves son las mismas que se guardan.
+- **Curvas grandes:** LaTeX recibe solo los puntos que cambian el dibujo. Los archivos de datos siempre llevan todos.
+
+![Elegir hojas y columnas](capturas/datos.png)
+
+## En qué se distingue
+
+Ya hay otros programas libres que leen `.opj`, y según lo que necesites te puede convenir más uno de ellos:
+
+- [LabPlot](https://labplot.org) importa proyectos de Origin, con gráficas. Es lo mejor si quieres seguir analizando los datos ahí.
+- [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) saca los números a CSV, también de `.opju` y de gráficas pegadas en Word o PowerPoint.
+- [Ropj](https://github.com/aitap/Ropj) lee los datos desde R.
+
+Este es un convertidor directo: abres el archivo, eliges hojas, columnas, gráficas y formatos, ves cómo queda y lo guardas. Lo que no encontré en otro es que recupere las gráficas como código de PGFPlots, listo para editar y meter en una tesis o un artículo.
+
+## Instalación
+
+Hace falta Python 3.10 o posterior, CMake y un compilador de C++17. Lo demás es opcional:
+
+- **PySide6**, para la ventana.
+- **TeX Live con PGFPlots** (`pdflatex`) y **Poppler** (`pdftocairo`), para las gráficas.
+
+En Arch Linux:
+
+```bash
+sudo pacman -S --needed cmake gcc python pyside6 poppler texlive-latexextra texlive-pictures texlive-fontsrecommended
+```
+
+Para compilar e instalar en tu carpeta personal:
+
+```bash
+cmake -B build
+cmake --build build
+ctest --test-dir build
+cmake --install build --prefix ~/.local
+```
+
+`~/.local/bin` debe estar en tu `PATH`. Para abrir los `.opj` con doble clic:
+
+```bash
+update-mime-database ~/.local/share/mime
+update-desktop-database ~/.local/share/applications
+```
+
+## Uso
+
+```bash
+convertir-opj                       # abre la ventana
+convertir-opj -g datos.opj          # abre el archivo en la ventana
+convertir-opj datos.opj             # pregunta a qué formatos
+convertir-opj datos.opj -l          # muestra lo que contiene
+convertir-opj datos.opj -f xlsx,pdf
+convertir-opj datos.opj -f csv --hojas Book1,Book3 --columnas A,F
+convertir-opj *.opj -f todo -o ~/salida
+```
+
+El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conversión anterior. Todas las opciones están en `convertir-opj --ayuda`.
+
+## Límites
+
+- No lee `.opju`, el formato nuevo. [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardarlo como `.opj`. Para sacar solo los números también sirve origin_data_rescue.
+- Las gráficas 3D, los mapas de color, los contornos y las barras de error se omiten, con un aviso.
+- Las curvas apiladas salen sin el desfase que les pone Origin. El aviso depende de una estimación y puede faltar.
+- Las fechas salen como el número interno de Origin, con un aviso.
+- Las escalas recíproca, de probabilidad y logit salen lineales, con un aviso.
+- En nubes de más de 5000 puntos la gráfica se simplifica y se avisa cuánto.
+
+Se ha probado con archivos de Origin 7 a 9.95. **Si tienes un `.opj` que falle o que tenga algo de esta lista, abre un issue.** Los archivos de muestra son lo que más ayuda, siempre que puedas compartirlos.
+
+## Créditos y licencia
+
+La lectura de los archivos es de [liborigin](https://github.com/gerlachs/liborigin), incluida en `liborigin/` sin cambios en el código (versión `b848dc5`, sin sus pruebas). Los archivos de `pruebas/muestras/` vienen del mismo proyecto.
+
+Licencia GPL 3 o posterior. Origin es una marca de OriginLab Corporation. Este proyecto no tiene relación con esa empresa.
