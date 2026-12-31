@@ -51,24 +51,24 @@ Output goes to `data_convertido/`. Earlier conversions are never overwritten.
 
 ## Limitations
 
-- OriginLab does not document the `.opju` format. It is read here using what was worked out by comparing files, described in [FORMATO.en.md](FORMATO.en.md). It has been tested with 447 public files, but check your data. If something is missing, the free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`.
-- 3D, polar and ternary graphs are skipped, with a warning. So are box charts in `.opj` files.
-- Points coloured one by one are drawn in a single colour, and fills between two curves are left out, usually with a warning.
-- Axis breaks, arrows and loose shapes are left out, for now without a warning.
-- In `.opj` files, stacked curves lose the offset Origin applies, usually with a warning. In `.opju` files the offset is respected.
-- In `.opju` files, points masked in Origin are drawn like the others, without a warning.
-- In `.opj` files, a curve that uses only some of its rows is drawn with all of them. In `.opju` files the range is respected.
-- Some date columns in `.opj` files are still written as Origin's internal number.
-- Reciprocal, probability and logit scales are drawn as linear, with a warning.
+- OriginLab does not document the `.opju` format. It is read here using what was worked out by comparing files, described in [FORMATO.en.md](FORMATO.en.md). It has been tested with 447 public files of that format, but check your data. If something is missing, the free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`.
+- 3D graphs are skipped, with a warning.
+- There were very few files to compare polar, ternary and vector graphs, or box charts showing the mean and its deviation, so check those. Vectors are only drawn from `.opju` files.
+- Fills between two curves are drawn from `.opju` files, and from `.opj` files depending on the file. If it cannot be done, there is a warning.
+- If an axis has two breaks, only one may be drawn.
+- A single point whose look was changed by hand is drawn like the rest of its curve.
+- Third and fourth Y axes overlap the others.
+- Pictures pasted inside a graph are left out.
+- Chinese, Japanese, Korean or Cyrillic text needs the LaTeX fonts for those scripts. Without them it is written as `?`, with a warning.
 - Scatter plots with more than 5000 points are simplified, and the warning says by how much.
 
 Tested with `.opj` files from Origin 7 to 9.95 and `.opju` files from Origin 2018 onwards. If you have a file that fails, or one with a feature from this list, please open an issue. Sample files you are allowed to share help the most.
 
 ## Credits and license
 
-Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in `liborigin/` with its source unchanged (commit `b848dc5`, without its tests). The `.opj` files in `pruebas/muestras/` come from the same project.
+Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in `liborigin/` (commit `b848dc5`, without its tests), with small changes to also read masked cells, some dates and the records of each graph. The `.opj` files in `pruebas/muestras/` come from the same project.
 
-`.opju` files are read by `leer_opju.py`, and [FORMATO.en.md](FORMATO.en.md) describes the format. How the numbers are compressed was taken from the notes of [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) by I. Radulov (MIT license), and the location of the curve offset from those of [quantized](https://github.com/pquarterman17/quantized) (Apache 2.0 license). Graph settings are read from the same positions liborigin describes for `.opj` files.
+`.opju` files are read by `leer_opju.py`, and [FORMATO.en.md](FORMATO.en.md) describes the format. How the numbers are compressed was taken from the notes of [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) by I. Radulov (MIT license), and the notes of [quantized](https://github.com/pquarterman17/quantized) (Apache 2.0 license) gave the location of the curve offset, the masked cells, the fill between curves and the columns of vector graphs. Graph settings are read from the same positions liborigin describes for `.opj` files.
 
 In `pruebas/muestras/`, `textos-y-hojas.opju` is by Sikora et al., [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), and `puntos-y-errores.opju` is by Meyer et al., [10.5281/zenodo.5091658](https://doi.org/10.5281/zenodo.5091658). Both are licensed CC BY 4.0 and unchanged except for their names.
 

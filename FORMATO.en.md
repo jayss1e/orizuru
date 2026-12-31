@@ -9,7 +9,7 @@ Notes on how Origin has stored its projects since version 2018. OriginLab does n
 This is not the first work on the format:
 
 - [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), by I. Radulov, describes the numeric columns. **The number compression was taken from its notes**, including the use of FPC.
-- [quantized](https://github.com/pquarterman17/quantized) has the [most extensive description](https://github.com/pquarterman17/quantized/blob/main/docs/origin_project_format.md) we know of, for `.opj` and `.opju`, partly checked against Origin. **The curve offset was taken from its notes**, which also confirm that the last row of a curve is not included. The rest was written without consulting them, and the two descriptions have yet to be compared.
+- [quantized](https://github.com/pquarterman17/quantized) has the [most extensive description](https://github.com/pquarterman17/quantized/blob/main/docs/origin_project_format.md) we know of, for `.opj` and `.opju`, partly checked against Origin. **The curve offset, masked cells, fill between curves and vector columns were taken from its notes**, which also confirm that the last row of a curve is not included. The rest of the two descriptions has yet to be compared.
 - [Altaxo](https://github.com/Altaxo/Altaxo) also reads `.opju` files and [describes their parts](https://github.com/Altaxo/Altaxo/blob/master/Altaxo/Core/Serialization/Origin/Opju/OriginOpjuFileStructure.md), mainly worksheets, matrices and notes. It was not used here either.
 - [liborigin](https://github.com/gerlachs/liborigin) describes the `.opj` structures. The `.opju` format uses almost the same ones, and the meaning of most graph fields comes from there.
 
@@ -69,6 +69,10 @@ The block comes later, after `_MSER_STRINGS_PSET 05 01`: a variable-length integ
 
 The last byte of the header can announce another layout. With `9B` and `9D` each text is stored in place, after its length. With `98` the whole column is a list of lengths and texts. This does not always hold, so the reader tries the other layouts if the first one fails.
 
+### Masked cells
+
+Three blocks follow the values, each with its length as a variable-length integer and a closing `0A`: additions, texts and mask. Once decompressed, the mask holds its own size at `04`, and from `28` one byte per row, which is 1 if the cell is masked. Origin keeps the value but does not draw it, and breaks the line there.
+
 ## Windows
 
 Each window is a series of blocks, told apart by their size and contents:
@@ -101,10 +105,14 @@ That number also tells which sheet each dataset belongs to. The number after the
 | `2B`, `52` | columns and rows, for a matrix |
 | `68` | bit `40`: X and Y axes swapped |
 | `71` | rectangle, four 2-byte integers |
-| `AA` | two low bits: 1 polar, 2 ternary |
+| `AA` | two low bits: 1 polar, 2 ternary. Bit `20`: the angle starts at the top and grows clockwise |
 | `FC` | bit `40`: stacked to 100 % |
 
-Polar and ternary were seen in very few files.
+Polar and ternary were seen in very few files. In a ternary graph, full X is at the top, full Y at the bottom left and full Z at the bottom right.
+
+### Axis break
+
+It is a 45-byte block. At `02` it holds 2 for the X axis and 4 for the Y axis, and bit `10` turns it off. Four 8-byte numbers follow: where it starts at `0B`, where it ends at `13`, the step after the break at `1B`, and at `23` the position of the break as a percentage of the axis length. A value of 50 there means the axis is shared in proportion to what is visible on each side.
 
 ### Curve
 
@@ -120,28 +128,48 @@ Polar and ternary were seen in very few files.
 | `4C` | plot type |
 | `4D` | number of the X in contours of scattered points, where `23` is the Y |
 | `C2`, `D2`, `D0` | fill colour, border colour and border width |
+| `C8`, `DA` | gradient direction, if the fill has one, and its second colour |
+| `12E` | fill of an open symbol |
 | `132`, `16A` | symbol colour and line colour |
+| `9D`, `11E` | bit `02`: the fill has its own transparency, and how much, from 0 to 255 |
 | `1BA` | always 1, perhaps the X scale factor |
 | `1C2`, `1CA` | Y scale factor and offset: Origin draws `y` × factor + offset |
 | `1D2`, `1DA` | start and step of X when there is no X column |
 
 Widths and sizes are 2-byte integers divided by 500. The five fields from `1BA` are 8-byte numbers. The Y scale factor was other than 1 in only two curves, and we do not know the unit of the offset on a logarithmic axis.
 
+A colour takes 4 bytes. If the last one is 1, the other three are red, green and blue. Colours that change with each point are recognised like this:
+
+| Bytes | Colour of each point |
+|---|---|
+| `XX 00 40 00` | from the colour map and the column `XX` − `64` to the right of Y |
+| `XX 00 08 00` | from the category in the column `XX` − `64` to the left of Y |
+| `00 00 00 20` | one from the list per row |
+
+After the curve there is a block of compressed zeros with whatever does not fit in it:
+
+- `63 11 11 11`: a list of colours, with the count at `08` and the colours from `0C`. There can be several. One holding the numbers 0, 1, 2… is Origin's default.
+- `46 11 11 11`: the other columns it uses, with the count at `0C` and then pairs of role and column number. In vector graphs, 13 and 14 are the X and Y of the arrow tip.
+- The run `41 00 00 00 FC FF FF FF FC FF FF FF E2 E2 E2 01 D0 07 00 00 9A 99 99 3E`: at `2A` from its start, how many curves ahead the other edge of a fill is. Without this run it is the next one.
+
 ### Labels
 
 The name tells what they are for: `XB`, `YL`, `XT` and `YR` are axis titles, `Legend` is the legend, `SPECTRUM1` the colour bar, and `X1`, `X2`, `Y1` and `Y2` the range of a matrix. A label named after a column holds its formula. Bit `10` at `28` hides it. Two blocks follow the label, and the text is in the second.
+
+Lines and shapes are labels too. At `02`, ignoring bit `10`, they hold `21` for a rectangle or ellipse and `22` for a line. That bit means they go behind the data. At `28`, the two low bits tell what they are attached to: 0 the layer, 1 the page and 2 the data. The colour is at `6B` and the transparency, as a percentage, at `6F`. In the first block, a line has its points at `20` (X) and `40` (Y), and its arrowheads at `60` and `6C`.
 
 `__BCO2` holds the options of histograms and box charts, in its second block:
 
 | Position | Contents |
 |---|---|
-| `0D` | whiskers: 2 = 25 to 75 %, 4 = standard deviation, 6 = 1.5 times the box, 7 = minimum to maximum, `0B` = standard error |
-| `0E` | box: 2 = 25 to 75 % |
+| `0D` | whiskers: 0 = none, 2 = 25 to 75 %, 4 = standard deviation, 6 = 1.5 times the box, 7 = minimum to maximum, `0B` = standard error |
+| `0E` | box: 0 = standard error, 1 = standard deviation, 2 = 25 to 75 % |
 | `10`, `20`, `28` | histogram bin width, end and start |
 | `30` | whisker coefficient |
 | `40` | bit `04`: points shown, bit `40`: outliers shown |
 | `42` | bit `80`: no box |
 | `43` | bit `02`: bar with the mean |
+| `14A` | 0 = only the mean, no box |
 
 ### Colour maps
 
@@ -151,11 +179,10 @@ A sheet viewed as a matrix is named `VM…`. Its options are in an XML compresse
 
 ## What is missing
 
-- 3D, polar, ternary and vector graphs.
-- Axis breaks, arrows and loose shapes.
-- Masked cells, which remain in the data and Origin may leave undrawn.
-- A different colour for each point, and fills between two curves.
-- Grouped box charts and other values of `0E`.
+- 3D graphs.
+- Where the second break of an axis is stored.
+- Single points with their own look, embedded pictures and reference lines.
+- Other values of `0D` and `0E`.
 - Result tables that link to other sheets with `cell://`.
 
 If you find a mistake or have a file that is not read correctly, please open an issue.

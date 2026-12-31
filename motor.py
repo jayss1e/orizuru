@@ -832,9 +832,13 @@ def dibujar_barra(m, rect, esc):
     return "".join(sale)
 
 
+def son_dobles(error):
+    return bool(error) and any(isinstance(v, tuple) for d in error.values() for v in d)
+
+
 def escribir_pares(ruta, pares, girada, error=None):
     """El .dat de una curva. error: {eje: [valor, o (hacia abajo, hacia arriba)]}."""
-    dobles = bool(error) and any(isinstance(v, tuple) for d in error.values() for v in d)
+    dobles = son_dobles(error)
     lados = [error.get(e, []) for e in "xy"][::-1 if girada else 1] if error else []
 
     def cola(i):
@@ -845,8 +849,8 @@ def escribir_pares(ruta, pares, girada, error=None):
         f.writelines(f"{(v, a)[not girada]!r} {(a, v)[not girada]!r}{cola(i)}\n" if es_num(a) and es_num(v) else "nan nan" + " 0" * (4 if dobles else 2 if error else 0) + "\n" for i, (a, v) in enumerate(pares))
 
 
-def opciones_error(error, raros):
-    return "" if not error else "[x error minus=ex-, x error plus=ex+, y error minus=ey-, y error plus=ey+]" if raros else "[x error=ex, y error=ey]"
+def opciones_error(error):
+    return "" if not error else "[x error minus=ex-, x error plus=ex+, y error minus=ey-, y error plus=ey+]" if son_dobles(error) else "[x error=ex, y error=ey]"
 
 
 def dibujar(g, dir_, columnas, completa=False):
@@ -1138,7 +1142,7 @@ def dibujar(g, dir_, columnas, completa=False):
                         continue
                     uno = dat.replace(".dat", f"_c{i}.dat")
                     escribir_pares(dir_ / uno, [sueltos[j] for j in suyos], girada, error and {e: [d[j] if j < len(d) else (0, 0) if raros else 0 for j in suyos] for e, d in error.items()})
-                    plots.append(f"  \\addplot[{est}, {c['repinta'](q)}{', only marks' if c['t'] == AMBOS else ''}, forget plot] table{opciones_error(error, raros)} {{{uno}}};\n")
+                    plots.append(f"  \\addplot[{est}, {c['repinta'](q)}{', only marks' if c['t'] == AMBOS else ''}, forget plot] table{opciones_error(error)} {{{uno}}};\n")
                 continue
             if solo is not None:
                 escribir_pares(dir_ / dat.replace(".dat", "_p.dat"), [q for q in solo if all(map(es_num, q))], girada)
@@ -1147,7 +1151,7 @@ def dibujar(g, dir_, columnas, completa=False):
             else:
                 dat_puntos = dat
             escribir_pares(dir_ / dat, pares, girada, error)
-            plots.insert(0 if c["t"] in (COLUMNAS, BARRAS) else len(plots), nota + f"  \\addplot[{est}, forget plot] table{opciones_error(error, raros)} {{{dat_puntos}}}{chr(92) + 'closedcycle' if c['t'] == AREA else ''};\n")
+            plots.insert(0 if c["t"] in (COLUMNAS, BARRAS) else len(plots), nota + f"  \\addplot[{est}, forget plot] table{opciones_error(error)} {{{dat_puntos}}}{chr(92) + 'closedcycle' if c['t'] == AREA else ''};\n")
         for k, c in mias.items():  # rellenos entre dos curvas, debajo de todo
             cu = capa["curvas"][k - 1]
             if not cu.get("hasta"):
