@@ -10,6 +10,8 @@ import operator
 import re
 import struct
 
+from idioma import di
+
 NOMBRE = re.compile(rb"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]+(?:@\d+)?")
 CONTORNO = re.compile(rb"CS_\d+|VM\d+(?:__[01])?")  # coordenadas de las líneas de un contorno, y hojas vistas como matriz: no son columnas pero cuentan en su orden
 VIRTUAL = re.compile(rb"VM\d+(?:__[01])?(?=[\x80-\x9f][\x01-\x07].[\x10\x11])", re.S)
@@ -36,7 +38,7 @@ def entero(b, p):
             return v, p
         s += 7
         if s > 35:
-            raise NoEntendido("entero demasiado largo")
+            raise NoEntendido(di("entero demasiado largo"))
 
 
 def fpc(b, p, n):
@@ -48,7 +50,7 @@ def fpc(b, p, n):
         for c in (par & 15, par >> 4):
             k = BYTES[c & 7]
             if p + k > len(b):
-                raise NoEntendido("se acaba el archivo")
+                raise NoEntendido(di("se acaba el archivo"))
             r = int.from_bytes(b[p:p + k], "little")
             p += k
             if len(sale) == n:
@@ -70,7 +72,7 @@ def tramo(b, p, tope):
     n, t = (largo + 1) // 2 or 1, b[p]
     p += 1
     if n > tope:
-        raise NoEntendido("tramo de largo imposible")
+        raise NoEntendido(di("tramo de largo imposible"))
     if t == 0x0C:
         return fpc(b, p, n)
     if t == 0x65:
@@ -80,7 +82,7 @@ def tramo(b, p, tope):
     if t % 9 == 8 and t <= 80:
         k = t // 9
         return [struct.unpack("<d", bytes(8 - k) + b[p:p + k])[0]] * n, p + k
-    raise NoEntendido(f"tramo de tipo {t:#x}")
+    raise NoEntendido(di("tramo de tipo {0:#x}", t))
 
 
 class Texto(int):
@@ -92,13 +94,13 @@ def tramo_texto(b, p, tope, junto=False):
     largo, p = entero(b, p)
     n = (largo + 1) // 2 or 1
     if n > tope:
-        raise NoEntendido("tramo de largo imposible")
+        raise NoEntendido(di("tramo de largo imposible"))
     v = []
     for _ in range(n if largo % 2 else 1):
         x, p = entero(b, p)
         if junto:
             if x > 1 << 16 or p + x > len(b):
-                raise NoEntendido("texto demasiado largo")
+                raise NoEntendido(di("texto demasiado largo"))
             v.append(b[p:p + x].decode("utf-8", "replace") or None)
             p += x
         else:
@@ -132,11 +134,11 @@ def lz4(b, p, fin, largo):
                 if b[p - 1] != 255:
                     break
         if not 0 < d <= len(sale):
-            raise NoEntendido("texto comprimido dañado")
+            raise NoEntendido(di("texto comprimido dañado"))
         for _ in range(n):
             sale.append(sale[-d])
     if len(sale) != largo:
-        raise NoEntendido("texto de otro largo")
+        raise NoEntendido(di("texto de otro largo"))
     return bytes(sale)
 
 
@@ -161,7 +163,7 @@ def valores(b, ini, fin, otra=False, categorias=False):
     while p < fin and b[p] and b[p:p + 9] != b"\x18\x18" + bytes(7):  # lo que queda de la ficha, como en ceros()
         p += b[p] + 1 if b[p] < 0x80 else 1 if b[p] < 0xC0 else 2
     if not ini + 4 <= p < fin or b[p - 1] < 0x80 or b[p] == 0 and b[p + 1] not in (4, 5):
-        raise NoEntendido("sin registro")
+        raise NoEntendido(di("sin registro"))
     try:
         categorias, junto = categorias or b[p - 1] == 0x98, (b[p - 1] in (0x9B, 0x9D)) != otra
         peso = int.from_bytes(b[p + 9:p + 17], "little") if b[p] else 0  # cuántos bytes debe ocupar
@@ -169,14 +171,14 @@ def valores(b, ini, fin, otra=False, categorias=False):
         p += 1 if b[p] == 0 else 26
         tipo = b[p]
         if tipo not in (4, 5):
-            raise NoEntendido(f"columna de tipo {tipo}")
+            raise NoEntendido(di("columna de tipo {0}", tipo))
         filas, p = entero(b, p + 1)
         sale = []
         while len(sale) < filas:
             if categorias:  # cada celda es su largo y su texto
                 n, p = entero(b, p)
                 if n > 4096 or n and min(b[p:p + n]) < 9:
-                    raise NoEntendido("texto demasiado largo")
+                    raise NoEntendido(di("texto demasiado largo"))
                 sale.append(b[p:p + n].decode("utf-8", "replace") or None)
                 p += n
                 continue
@@ -190,19 +192,19 @@ def valores(b, ini, fin, otra=False, categorias=False):
                     sale += x
                 break
             if clase > 1 and clase != 3:  # el 3 es un número con alguna marca
-                raise NoEntendido(f"grupo de clase {clase} en la fila {len(sale)} de {filas}")
+                raise NoEntendido(di("grupo de clase {0} en la fila {1} de {2}", clase, len(sale), filas))
             p += 1
             van = []
             if n > filas - len(sale):
-                raise NoEntendido("más valores que filas")
+                raise NoEntendido(di("más valores que filas"))
             while len(van) < n:
                 x, p = tramo_texto(b, p, n, junto) if clase == 1 else tramo(b, p, n)
                 van += x
             if len(van) != n:
-                raise NoEntendido("el grupo no suma")
+                raise NoEntendido(di("el grupo no suma"))
             sale += van
         if acaba and p not in (acaba, acaba - 2):
-            raise NoEntendido("el tamaño no coincide")
+            raise NoEntendido(di("el tamaño no coincide"))
         while sale and sale[-1] is None:
             sale.pop()
         return sale, p
@@ -235,15 +237,15 @@ def textos(b, p, v):
     marca = b"_MSER_STRINGS_PSET\x05\x01"
     k = b.find(marca, p, p + 1000 + 12 * len(v))  # si las celdas son fórmulas, en medio van sus resultados
     if k < 0:
-        raise NoEntendido("sin bloque de textos")
+        raise NoEntendido(di("sin bloque de textos"))
     k += len(marca)
     try:
         n, k = entero(b, k)
         r = lz4(b, k + 5, k + 1 + n, int.from_bytes(b[k + 1:k + 5], "little"))
     except IndexError:
-        raise NoEntendido("texto comprimido dañado") from None
+        raise NoEntendido(di("texto comprimido dañado")) from None
     if r[:4] != b"\x77\x11\x11\x11":
-        raise NoEntendido("bloque de textos desconocido")
+        raise NoEntendido(di("bloque de textos desconocido"))
     r = r[24:]
 
     def uno(x):
@@ -251,7 +253,7 @@ def textos(b, p, v):
             return x
         f = r.find(b"\0", x - 1)
         if f < 0 or x > 1 and r[x - 2]:
-            raise NoEntendido("lugar de texto imposible")
+            raise NoEntendido(di("lugar de texto imposible"))
         return r[x - 1:f].decode("utf-8", "replace")
     return [uno(x) for x in v]
 
@@ -728,7 +730,7 @@ def completar(d):
 
 def aviso_ocultas(van):
     n = [k for k, _ in van]
-    return f"{sum(c for _, c in van)} celdas están enmascaradas en Origin, sus valores van en las tablas pero no en las gráficas: {', '.join(n[:8])}{'...' if len(n) > 8 else ''}"
+    return di("{0} celdas están enmascaradas en Origin, sus valores van en las tablas pero no en las gráficas: {1}{2}", sum(c for _, c in van), ", ".join(n[:8]), "..." if len(n) > 8 else "")
 
 
 def virtuales(b, libros):
@@ -1026,7 +1028,7 @@ def proyecto(b):
     try:
         return armar(b)
     except IndexError:
-        raise NoEntendido("el archivo está cortado o dañado") from None
+        raise NoEntendido(di("el archivo está cortado o dañado")) from None
 
 
 def armar(b):
@@ -1070,7 +1072,7 @@ def armar(b):
     num, equis, lugares, exacta = numeros(b, tras, orden)
     mats, textos_ = matrices(b, tras, {(k[0].lower(), lugares.get(k, k[1])): v for k, v in sueltos.items()}) if sueltos else [], notas(b, tras)
     if not datos and not mats:
-        raise NoEntendido("no se encontró ninguna columna que se pueda leer")
+        raise NoEntendido(di("no se encontró ninguna columna que se pueda leer"))
     cols, hojas = fichas(b, {k[0] for k in datos})
     cuentas = formulas(b, tras)
     seguras = {}
@@ -1102,9 +1104,9 @@ def armar(b):
     if tapadas:
         avisos.append(aviso_ocultas([(f"{l}_{c}" + (f"@{h}" if h > 1 else ""), len(m)) for (l, h, c), m in tapadas.items()]))
     if enlaces:
-        avisos.append(f"{len(enlaces)} hojas tienen tablas de resultados de Origin que solo enlazan a otras hojas, esas columnas se omiten")
+        avisos.append(di("{0} hojas tienen tablas de resultados de Origin que solo enlazan a otras hojas, esas columnas se omiten", len(enlaces)))
     if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
-        avisos.append(f"{n} celdas tenían una fórmula sin su resultado, se calcularon aquí")
+        avisos.append(di("{0} celdas tenían una fórmula sin su resultado, se calcularon aquí", n))
     sitio = {(l["nombre"], h): i for l in libros.values() for i, h in enumerate(l["hojas"], 1)}
     donde = {n: (f"{k[0]}@{sitio[k[:2]]}" if sitio[k[:2]] > 1 else k[0], k[2]) for n, k in num.items() if k[:2] in sitio}
     try:
@@ -1125,15 +1127,15 @@ def armar(b):
             de_que_columna(cu, hs[int(h or 1) - 1]["columnas"] if len(hs) >= int(h or 1) else [])
     except (IndexError, struct.error):  # los datos valen aunque una gráfica venga dañada
         dibujos = []
-        avisos.append("las gráficas están dañadas y no se pudieron leer")
+        avisos.append(di("las gráficas están dañadas y no se pudieron leer"))
     for l in libros.values():
         l["hojas"] = list(l["hojas"].values())
         if len(l["hojas"]) == 1 and re.fullmatch(r"Sheet\d+", l["hojas"][0]["nombre"]):
             l["hojas"][0]["nombre"] = ""
     if b"_Connector" in b and (vacios := [l["nombre"] for l in libros.values() if all(len(c["datos"]) < 2 for h in l["hojas"] for c in h["columnas"])]):
-        avisos.append(f"los datos de {', '.join(vacios)} vienen de un archivo externo y Origin no los guardó en el proyecto")
+        avisos.append(di("los datos de {0} vienen de un archivo externo y Origin no los guardó en el proyecto", ', '.join(vacios)))
     malas = [f"{l}_{c}" + (f"@{h}" if h > 1 else "") for l, h, c in malas if (l, h, c) not in datos]
     if malas:
-        avisos.append(f"no se pudieron leer {len(malas)} columnas: {', '.join(malas[:8])}{'...' if len(malas) > 8 else ''}")
+        avisos.append(di("no se pudieron leer {0} columnas: {1}{2}", len(malas), ', '.join(malas[:8]), '...' if len(malas) > 8 else ''))
     return {"version": 0, "libros": list(libros.values()), "matrices": mats, "funciones": [{"nombre": n, "formula": f, "desde": None, "hasta": None} for n, f in funs.values()], "graficas": dibujos,
             "notas": [{"nombre": n, "texto": t} for n, t in textos_ if n != "ResultsLog"], "registro": "\n".join(t for n, t in textos_ if n == "ResultsLog"), "avisos": avisos}

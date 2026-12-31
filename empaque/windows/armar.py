@@ -278,11 +278,12 @@ def principal():
     if sal.exists():
         shutil.rmtree(sal)
     (sal / "app").mkdir(parents=True)
-    for f in ("motor.py", "leer_opju.py", "mapa.py", "ejes.py", "ventana.py", "orizuru", "icono.svg"):
+    for f in ("motor.py", "idioma.py", "leer_opju.py", "mapa.py", "ejes.py", "ventana.py", "orizuru", "icono.svg"):
         shutil.copy(RAIZ / f, sal / "app")
     shutil.copy(RAIZ / "LICENSE", sal / "LICENSE.txt")
     # con fin de línea de Windows
-    (sal / "LEEME.txt").write_text(Path(__file__).with_name("LEEME.txt").read_text(encoding="utf-8"), encoding="utf-8-sig", newline="\r\n")
+    for f in ("LEEME.txt", "README.txt"):
+        (sal / f).write_text(Path(__file__).with_name(f).read_text(encoding="utf-8"), encoding="utf-8-sig", newline="\r\n")
     for paso in (compilar, python_y_qt, poppler, latex):
         print(paso.__name__)
         paso()

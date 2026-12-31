@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(orizuru VERSION 0.3.0 LANGUAGES CXX)
+project(orizuru VERSION 0.4.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,7 +13,7 @@ target_link_libraries(leer_opj origin_static)
 
 set(DESTINO ${CMAKE_INSTALL_DATADIR}/orizuru)
 install(TARGETS leer_opj DESTINATION ${DESTINO})
-install(FILES motor.py leer_opju.py mapa.py ejes.py ventana.py icono.svg DESTINATION ${DESTINO})
+install(FILES motor.py idioma.py leer_opju.py mapa.py ejes.py ventana.py icono.svg DESTINATION ${DESTINO})
 install(PROGRAMS orizuru DESTINATION ${DESTINO})
 install(CODE "
   set(bin \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")

@@ -7,10 +7,12 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 import ejes as lugares
+import idioma
 import leer_opju
 import mapa
+from idioma import di
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 AQUI = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
@@ -143,13 +145,13 @@ def texto(s, tex=False, griega=False):
 
 
 # ---------- lectura ----------
-OPJU = """es un .opju que este convertidor no entiende ({}).
+OPJU = """es un .opju que este convertidor no entiende ({0}).
   Se puede convertir con Origin Viewer, el visor gratuito de Origin para Windows:
   abre ahí el archivo y usa File > Save Project As > OPJ. Ese .opj ya se puede convertir aquí."""
 
 
 def version(d):
-    return f"Origin {d['version']:g}" if d["version"] else "Origin 2018 o posterior"
+    return f"Origin {d['version']:g}" if d["version"] else di("Origin 2018 o posterior")
 
 
 def leer(ruta, codificacion):
@@ -159,9 +161,9 @@ def leer(ruta, codificacion):
         try:
             return leer_opju.proyecto(ruta.read_bytes())
         except leer_opju.NoEntendido as e:
-            raise ValueError(OPJU.format(e)) from None
+            raise ValueError(di(OPJU, e)) from None
     if firma[:4] != b"CPYA":
-        raise ValueError("no parece un proyecto de Origin")
+        raise ValueError(di("no parece un proyecto de Origin"))
     try:
         if WINDOWS:  # ahí el lector solo entiende rutas simples, se le da una copia con un nombre sencillo
             with tempfile.TemporaryDirectory() as t:
@@ -170,9 +172,9 @@ def leer(ruta, codificacion):
         else:
             r = correr([LECTOR, ruta.resolve()], timeout=120)
     except subprocess.TimeoutExpired:
-        raise ValueError("el lector tardó demasiado, el archivo puede estar dañado")
+        raise ValueError(di("el lector tardó demasiado, el archivo puede estar dañado"))
     if r.returncode:
-        raise ValueError(r.stderr.decode(errors="replace").strip() or f"el lector falló con código {r.returncode}")
+        raise ValueError(": ".join(map(di, r.stderr.decode(errors="replace").strip().split(": ", 1))) or di("el lector falló con código {0}", r.returncode))
 
     def arreglar(v):  # cada texto puede venir en UTF-8 o en la codificación de Windows
         if isinstance(v, str):
@@ -232,7 +234,7 @@ def titulo(col, tex=False):
 
 
 def seguro(s):
-    return re.sub(r'[\\/:*?"<>|\[\]\s]+', "_", s).strip("_") or "sin_nombre"
+    return re.sub(r'[\\/:*?"<>|\[\]\s]+', "_", s).strip("_") or di("sin_nombre")
 
 
 # ---------- salidas ----------
@@ -866,7 +868,7 @@ def dibujar(g, dir_, columnas, completa=False):
     salvo en curvas tan largas que LaTeX no podría con ellas."""
     avisos, nombre, cuerpo = [], seguro(g["nombre"]), []
     if g["es3d"]:
-        return None, ["es una gráfica 3D, no se convierte"]
+        return None, [di("es una gráfica 3D, no se convierte")]
     esc = ANCHO / (g["ancho"] or 6600)
     for i, capa in enumerate(g["capas"]):  # una capa encima de otra con el mismo eje también lleva su corte
         for e in "xy":
@@ -883,7 +885,7 @@ def dibujar(g, dir_, columnas, completa=False):
             x, y, t = columnas.get((libro_x, cu["x"])), columnas.get((libro, cu["y"])), cu["tipo"]
             if m := cu.get("mapa"):
                 if not m.get("datos") or not (m["datos"].get("puntos") or m["datos"].get("z")):
-                    avisos.append(f"el mapa de la capa {nc} no se dibuja, no se encontraron sus datos en el archivo")
+                    avisos.append(di("el mapa de la capa {0} no se dibuja, no se encontraron sus datos en el archivo", nc))
                     continue
                 nada = {"nombre": "", "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 9, "datos": []}
                 curvas[nc, k] = {"x": x or nada, "y": y or nada, "t": MAPA, "est": "color=black", "error": {}, "tinte": "black", "mapa": m, "calor": t == 105}
@@ -900,7 +902,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 xs = [ini + paso * i for i in range(n)] if 1 < n <= 100000 else []
                 ys = evaluar(fu["formula"], xs)
                 if not xs or not ys:
-                    avisos.append(f"la función {fu['nombre']} no se pudo dibujar: {fu['formula']}")
+                    avisos.append(di("la función {0} no se pudo dibujar: {1}", fu['nombre'], fu['formula']))
                     continue
                 x, y = ({"nombre": fu["nombre"], "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 0, "datos": q} for q in (xs, ys))
             columna = y  # la original, para reconocerla si trae barras de error
@@ -916,7 +918,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 a, b = capa["x"]["min"], capa["x"]["max"]
                 c, d = capa["y"]["min"], capa["y"]["max"]
                 if t != CAJA and None not in (a, b, c, d) and len(x["datos"]) > 3 and sum(min(a, b) <= v <= max(a, b) and es_num(w) and min(c, d) <= w <= max(c, d) for v, w in zip(x["datos"], y["datos"])) < len(x["datos"]) / 2:
-                    avisos.append(f"la curva {k} no tiene columna X, aquí va por número de renglón y casi toda queda fuera de los ejes, conviene revisarla")
+                    avisos.append(di("la curva {0} no tiene columna X, aquí va por número de renglón y casi toda queda fuera de los ejes, conviene revisarla", k))
             como = capa.get("caja")
             if t == CAJA and y and como and como["caja"] in (0, 1, 2) and como["bigotes"] in (0, 2, 4, 5, 6, 7, 11):
                 if any(map(es_num, y["datos"])):
@@ -929,7 +931,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 curvas[nc, k] = {"x": x, "y": y, "t": VECTOR, "punta": [q["datos"] for q in p], "est": f"color={color(cu['color_simbolo'], 0)}, line width={max(cu['grosor'] or .5, .5) / 2:g}pt", "error": {}, "tinte": "black"}
                 continue
             if t not in (LINEA, PUNTOS, AMBOS, COLUMNA, AREA, BARRA, HISTOGRAMA, COLUMNAS, BARRAS) or not y or not (x or t == HISTOGRAMA):
-                avisos.append(f"curva {k} de la capa {nc} omitida ({RAROS.get(t, f'tipo {t}')}, {libro or '?'} {cu['x']}/{cu['y']})")
+                avisos.append(di("curva {0} de la capa {1} omitida ({2}, {3} {4}/{5})", k, nc, di(RAROS[t]) if t in RAROS else di("tipo {0}", t), libro or '?', cu['x'], cu['y']))
                 continue
             c = color(cu["color_simbolo"] if t == PUNTOS else cu["color"], k - 1)
             forma, _, giro = MARCAS.get(cu["simbolo"], "*").partition(", mark options=")
@@ -947,19 +949,19 @@ def dibujar(g, dir_, columnas, completa=False):
             if t == LINEA and cu["area"] and cu["tipo_area"] < 0x20:
                 t, est = AREA, f"{trazo}, no marks, fill={dentro or c}, fill opacity=0.4"
             elif cu["area"] and t in (LINEA, AMBOS) and cu["tipo_area"] >= 0x20 and not cu.get("hasta"):
-                avisos.append(f"la curva {k} va rellena hasta otra curva, aquí sale sin relleno")
+                avisos.append(di("la curva {0} va rellena hasta otra curva, aquí sale sin relleno", k))
             if t in (COLUMNA, BARRA, COLUMNAS, BARRAS, HISTOGRAMA) and dentro and tiene_color(cu["borde"]):
                 c, est = color(cu["borde"], 0), f"{est}, line width={max(min(cu['grosor_borde'] or .5, 3), .2) / 2:g}pt"
             pintas = None
             if any(q["tipo"] in (4, 5) for q in ((cu["relleno"],) if t in (COLUMNA, BARRA) else (cu["color_simbolo"], lleno) if t in (PUNTOS, AMBOS) else ())):
                 pintas = colores_por_punto(cu, columnas, libro, len(y["datos"])) if len(y["datos"]) <= LIMITE else None
                 if not pintas:
-                    avisos.append(f"la curva {k} tiene un color por punto, aquí sale de un solo color")
+                    avisos.append(di("la curva {0} tiene un color por punto, aquí sale de un solo color", k))
             curvas[nc, k] = {"pintas": pintas, "repinta": (lambda q, t=t, m=(forma, giro.strip("{}")), a=hueco and lleno["tipo"] != 5:
                                                           f"color={q}, mark options={{{', '.join(filter(None, [m[1], f'solid, draw={q}, fill=' + ('white' if a else q)]))}}}" if t in (PUNTOS, AMBOS) else f"fill={q}, fill opacity=1"),
                              "x": x, "y": y, "columna": columna, "sube": (cu.get("desfase") or [1, 0])[:2], "t": t, "est": f"color={c}, {est}", "error": {}, "tinte": signo}
     if not curvas:
-        return None, resumir(avisos) or ["no tiene curvas"]
+        return None, resumir(avisos) or [di("no tiene curvas")]
     vistos = []
     for nc, capa in enumerate(g["capas"], 1):
         mias = {k: c for (n, k), c in curvas.items() if n == nc}
@@ -977,13 +979,13 @@ def dibujar(g, dir_, columnas, completa=False):
             tit = [texto(re.sub(r"%\(\?[XY]\)", lambda m, q=q: titulo(prim[q] or prim["y"]), capa[q]["titulo"]), True) for q in "xy"]
             especial = lugares.marco_ternario(capa, caja) if tipo == "ternaria" else lugares.marco_polar(capa, caja, tit)
             if not especial:
-                avisos.append(f"la capa {nc} es {tipo.split()[0]} con una escala que aquí no se dibuja")
+                avisos.append(di("la capa {0} es {1} con una escala que aquí no se dibuja", nc, di(tipo.split()[0])))
                 continue
             for k in [k for k, c in mias.items() if c["t"] not in (LINEA, PUNTOS, AMBOS) or not c["x"]]:
-                avisos.append(f"curva {k} de la capa {nc} omitida, no se puede en una gráfica {tipo.split()[0]}")
+                avisos.append(di("curva {0} de la capa {1} omitida, no se puede en una gráfica {2}", k, nc, di(tipo.split()[0])))
                 del mias[k]
             if any(c["error"] for c in mias.values()):
-                avisos.append(f"las barras de error no salen en una gráfica {tipo.split()[0]}")
+                avisos.append(di("las barras de error no salen en una gráfica {0}", di(tipo.split()[0])))
             for k, c in mias.items():
                 por, mas = c["sube"]
                 ps = [especial[1](a, v * por + mas) if es_num(a) and es_num(v) else None for a, v in zip(c["x"]["datos"], c["y"]["datos"])]
@@ -1001,7 +1003,7 @@ def dibujar(g, dir_, columnas, completa=False):
         cuerpo += [q for detras, q in sueltas if detras]
         if any(c["t"] in (CAJA, MAPA, HISTOGRAMA) for c in mias.values()):
             if any(q.raro and q.huecos for q in raros.values()):
-                avisos.append("un eje tiene un corte que aquí no sale")
+                avisos.append(di("un eje tiene un corte que aquí no sale"))
             raros = {}
         raros = {e: q for e, q in raros.items() if q.raro}
         eje_x, base, marcas = capa["x"], 0, None
@@ -1049,7 +1051,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 continue
             if c["t"] == VECTOR:
                 if "x" in raros or "y" in raros or base:
-                    avisos.append(f"los vectores de la curva {k} no salen con este tipo de eje")
+                    avisos.append(di("los vectores de la curva {0} no salen con este tipo de eje", k))
                     continue
                 dat = f"{nombre if completa else 'curva'}_{nc}_{k}.dat"
                 flechas = [q for q in zip(c["x"]["datos"], c["y"]["datos"], *c["punta"]) if all(map(es_num, q))]
@@ -1059,13 +1061,13 @@ def dibujar(g, dir_, columnas, completa=False):
             y, est, error, (por, mas) = c["y"]["datos"], c["est"], None, c.get("sube") or (1, 0)
             if (por, mas) != (1, 0):
                 if c["t"] not in (LINEA, PUNTOS, AMBOS, AREA) or capa["y"]["escala"]:
-                    avisos.append(f"la curva {k} va desplazada en Origin, aquí sale con sus valores reales")
+                    avisos.append(di("la curva {0} va desplazada en Origin, aquí sale con sus valores reales", k))
                     por, mas = 1, 0
                 else:
                     y = [v * por + mas if es_num(v) else v for v in y]
             if c["t"] == HISTOGRAMA:
                 if not any(map(es_num, y)):
-                    avisos.append(f"histograma sin datos numéricos en la capa {nc}")
+                    avisos.append(di("histograma sin datos numéricos en la capa {0}", nc))
                     continue
                 pares, w = histograma(y, capa)
                 est = f"ybar, bar width={w!r}, {est}"
@@ -1116,11 +1118,11 @@ def dibujar(g, dir_, columnas, completa=False):
                     if any(lejos):
                         pares = [(None, None) if f else p for p, f in zip(pares, lejos)]
                         if c["t"] != PUNTOS:
-                            avisos.append(f"la curva {k} tiene puntos muy lejos de los ejes, ahí se corta la línea")
+                            avisos.append(di("la curva {0} tiene puntos muy lejos de los ejes, ahí se corta la línea", k))
             if c["t"] in (LINEA, PUNTOS, AMBOS) and all(None not in q[:2] for q in ejes):
                 dentro_ = sum(es_num(p) and es_num(q) and min(ejes[0][:2]) <= p <= max(ejes[0][:2]) and min(ejes[1][:2]) <= q <= max(ejes[1][:2]) for p, q in pares)
                 if not dentro_ and any(es_num(p) and es_num(q) for p, q in pares):
-                    avisos.append(f"la curva {k} de la capa {nc} queda fuera de los ejes" + ("" if capa["curvas"][k - 1].get("desfase") else ", en Origin puede ir con un desfase"))
+                    avisos.append(di("la curva {0} de la capa {1} queda fuera de los ejes", k, nc) + ("" if capa["curvas"][k - 1].get("desfase") else di(", en Origin puede ir con un desfase")))
             sueltos = list(enteros) if c.get("pintas") else None
             if not error and c["t"] in (LINEA, PUNTOS, AMBOS):
                 pares, enteros = acotar(pares, ejes, c["t"] != PUNTOS), acotar(enteros, ejes, False) if c["t"] == AMBOS else None
@@ -1134,7 +1136,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 if antes > LIMITE:
                     nota = f"  % {antes} puntos en Origin, aquí van los {len(pares)} que cambian el dibujo. Los demás están en los datos.\n"
                     if desvio > .24:
-                        avisos.append(f"la curva {k} tiene {antes} puntos y se simplificó, con diferencias de hasta {desvio:.1f} pt")
+                        avisos.append(di("la curva {0} tiene {1} puntos y se simplificó, con diferencias de hasta {2:.1f} pt", k, antes, desvio))
             if not error and c["t"] == AMBOS and [q for q in pares if q != (None, None)] != [q for q in enteros if None not in q]:
                 solo = enteros
             dat = f"{nombre if completa else 'curva'}_{nc}_{k}.dat"
@@ -1163,7 +1165,7 @@ def dibujar(g, dir_, columnas, completa=False):
             if not cu.get("hasta"):
                 continue
             if not (otra := mias.get(k + cu["hasta"])) or not c["x"] or not otra["x"] or c["t"] not in (LINEA, AMBOS) or otra["t"] not in (LINEA, PUNTOS, AMBOS, AREA):
-                avisos.append(f"la curva {k} va rellena hasta otra curva, aquí sale sin relleno")
+                avisos.append(di("la curva {0} va rellena hasta otra curva, aquí sale sin relleno", k))
                 continue
             orillas = []
             for q in (c, otra):
@@ -1183,7 +1185,7 @@ def dibujar(g, dir_, columnas, completa=False):
                     tinta = f"{uno} color={color(cu['relleno'], k - 1)}, {dos} color={color(otro, k - 1)}"
                 plots.insert(0, f"  \\addplot[draw=none, no marks, {tinta}, fill opacity={1 - cu['claro']:.3g}, forget plot] table {{{dat}}} \\closedcycle;\n")
         if capa["cascada"] or not raros and not any(q.get("desfase") for q in capa["curvas"]) and parece_apilada(original, mias):
-            avisos.append("parece que en Origin las curvas van apiladas con un desfase, aquí salen con sus valores reales")
+            avisos.append(di("parece que en Origin las curvas van apiladas con un desfase, aquí salen con sus valores reales"))
         # 3) ejes
         def auto(m):
             col = prim[m[1].lower()] or prim["y"]
@@ -1204,7 +1206,7 @@ def dibujar(g, dir_, columnas, completa=False):
             if a["escala"] in (1, 7, 8):
                 ops.append(f"{dest}mode=log")
             elif a["escala"]:
-                avisos.append(f"la escala del eje {e} (tipo {a['escala']}) sale lineal")
+                avisos.append(di("la escala del eje {0} (tipo {1}) sale lineal", e, a['escala']))
             tit = texto(re.sub(r"%\(\?([XY])\)", auto, a["titulo"].replace("\r", "").replace("\n", " ")), True)
             for q in "xy":
                 tit = tit.replace(f"\0{q}\0", titulo(prim[q] or prim["y"], True))
@@ -1299,7 +1301,7 @@ def resumir(avisos):
     for a in dict.fromkeys(avisos):
         grupos.setdefault(re.sub(r"\d+|\(.*", "", a), []).append(a)
     for g in grupos.values():
-        sal += g if len(g) < 5 else g[:3] + [f"y {len(g) - 3} más como la anterior"]
+        sal += g if len(g) < 5 else g[:3] + [di("y {0} más como la anterior", len(g) - 3)]
     return sal
 
 
@@ -1393,11 +1395,11 @@ def hacer_grafica(g, destino, columnas, formatos, ppp):
             if not pdf and sin_alfabetos(tex):
                 pdf, salida = compilar(tex)
                 if pdf:
-                    avisos.append("este LaTeX no tiene letras de otros alfabetos, salen como ?")
+                    avisos.append(di("este LaTeX no tiene letras de otros alfabetos, salen como ?"))
             if not pdf:
                 log = destino / f"{tex.stem}.log"
                 log.write_bytes(salida)
-                avisos.append(RUTA_RARA if salida == RUTA_RARA.encode() else f"LaTeX falló, el detalle está en {log.name}")
+                avisos.append(di(RUTA_RARA) if salida == RUTA_RARA.encode() else di("LaTeX falló, el detalle está en {0}", log.name))
             else:
                 if "pdf" in formatos:
                     shutil.copy(pdf, destino / f"{tex.stem}.pdf")
@@ -1407,7 +1409,7 @@ def hacer_grafica(g, destino, columnas, formatos, ppp):
                     if f not in formatos:
                         continue
                     if not cairo:
-                        avisos.append(f"falta pdftocairo, de Poppler, para hacer el {f}")
+                        avisos.append(di("falta pdftocairo, de Poppler, para hacer el {0}", f))
                         continue
                     correr([cairo, *opciones, pdf.name, sale], cwd=ligera, check=True)
                     shutil.copy(ligera / f"grafica.{f}", destino / f"{tex.stem}.{f}")
@@ -1452,7 +1454,7 @@ def elegir(todos, pedidos, claves, que):
     pedidos = [p.strip().lower() for p in pedidos.split(",") if p.strip()]
     for p in pedidos:
         if not any(p in claves(t) for t in todos):
-            raise ValueError(f"no existe {que} «{p}», usa --lista para ver lo que hay")
+            raise ValueError(di("no existe {0} «{1}», usa --lista para ver lo que hay", que, p))
     return [t for t in todos if claves(t) & set(pedidos)]
 
 
@@ -1460,24 +1462,24 @@ def mostrar(ruta, d, tablas):
     print(f"{ruta.name} ({version(d)})")
     for t in tablas:
         if t["cols"] is None:
-            print(f"  matriz {t['nombre']}: {len(t['matriz'][0]) if t['matriz'] else 0} × {len(t['matriz'])}")
+            print(di("  matriz {0}: {1} × {2}", t['nombre'], len(t['matriz'][0]) if t['matriz'] else 0, len(t['matriz'])))
         else:
-            print(f"  hoja {t['nombre']}: {max((len(c['datos']) for c in t['cols']), default=0)} filas")
+            print(di("  hoja {0}: {1} filas", t['nombre'], max((len(c['datos']) for c in t['cols']), default=0)))
             for c in t["cols"]:
                 print(f"    {c['nombre']}: {titulo(c)}" + (f"   = {c['formula']}" if c["formula"] else ""))
     for g in d["graficas"]:
-        print(f"  gráfica {g['nombre']}")
+        print(di("  gráfica {0}", g['nombre']))
     for n in d["notas"]:
-        print(f"  nota {n['nombre']}")
+        print(di("  nota {0}", n['nombre']))
 
 
 def preguntar(a):
-    print("¿A qué formatos lo convierto?")
+    print(di("¿A qué formatos lo convierto?"))
     nombres = list(FORMATOS)
     for i, f in enumerate(nombres, 1):
-        print(f"  {i}. {f:5} {FORMATOS[f]}{'  *' if f in NORMALES else ''}")
+        print(f"  {i}. {f:5} {di(FORMATOS[f])}{'  *' if f in NORMALES else ''}")
     while True:
-        r = input("Números o nombres separados por comas, «todo», o Enter para los marcados con *: ").strip().lower()
+        r = input(di("Números o nombres separados por comas, «todo», o Enter para los marcados con *: ")).strip().lower()
         r = ",".join(nombres[int(p) - 1] if p.isdigit() and 0 < int(p) <= len(nombres) else p for p in re.split(r"[,\s]+", r) if p)
         try:
             a.formatos = leer_formatos(r) if r else set(NORMALES)
@@ -1488,18 +1490,18 @@ def preguntar(a):
 
 def leer_formatos(s):
     f = {p.strip().lower().lstrip(".") for p in s.split(",") if p.strip()}
-    if f & {"todo", "todos"}:
+    if f & {"todo", "todos", "all"}:
         return set(FORMATOS)
     if mal := f - set(FORMATOS):
-        raise argparse.ArgumentTypeError(f"formato desconocido: {', '.join(sorted(mal))}. Hay: {', '.join(FORMATOS)}, todo")
+        raise argparse.ArgumentTypeError(di("formato desconocido: {0}. Hay: {1}, todo", ', '.join(sorted(mal)), ', '.join(FORMATOS)))
     return f
 
 
 def carpeta_nueva(raiz, nombre):
     """Nunca se escribe encima de una conversión anterior."""
-    base, i = raiz / f"{nombre}_convertido", 2
+    base, i = raiz / di("{0}_convertido", nombre), 2
     while base.exists():
-        base, i = raiz / f"{nombre}_convertido_{i}", i + 1
+        base, i = raiz / f"{di('{0}_convertido', nombre)}_{i}", i + 1
     return base
 
 
@@ -1526,10 +1528,10 @@ def con_fechas(d):
 
 def texto_notas(d):
     notas = [f"== {n['nombre']} ==\n{n['texto']}\n" for n in d["notas"]]
-    notas += [f"== Función {f['nombre']} ==\ny = {f['formula']}, de {f['desde']} a {f['hasta']}\n" if f["desde"] is not None else f"== Función {f['nombre']} ==\ny = {f['formula']}\n" for f in d["funciones"]]
-    notas += [f"== Matriz {m['nombre']} ==\nX de {r.get('x1', '?')} a {r.get('x2', '?')}, Y de {r.get('y1', '?')} a {r.get('y2', '?')}\n" for m in d["matrices"] if (r := m.get("rango"))]
+    notas += [di("== Función {0} ==\ny = {1}, de {2} a {3}\n", f["nombre"], f["formula"], f["desde"], f["hasta"]) if f["desde"] is not None else di("== Función {0} ==\ny = {1}\n", f["nombre"], f["formula"]) for f in d["funciones"]]
+    notas += [di("== Matriz {0} ==\nX de {1} a {2}, Y de {3} a {4}\n", m["nombre"], *(r.get(q, "?") for q in ("x1", "x2", "y1", "y2"))) for m in d["matrices"] if (r := m.get("rango"))]
     if d["registro"].strip("\x00\r\n "):
-        notas.append("== Registro de resultados ==\n" + d["registro"])
+        notas.append(di("== Registro de resultados ==\n") + d["registro"])
     return "\n".join(notas).replace("\r", "").replace("\x00", "")
 
 
@@ -1546,7 +1548,7 @@ def exportar(d, tablas, graficas, columnas, base, nombre, formatos, coma=False, 
         usados.add(nom.lower())
         enc, datos, tit = tabla_final(t)
         if any(c["valor"] in (2, 3) and any(es_num(v) and not isinstance(v, Fecha) for v in x) for c, x in zip(t["cols"] or [], datos)):
-            avisar(f"  aviso: {t['nombre']} tiene fechas u horas que no se entienden, salen como el número interno de Origin")
+            avisar(di("  aviso: {0} tiene fechas u horas que no se entienden, salen como el número interno de Origin", t['nombre']))
         hojas.append((t["nombre"], enc, datos))
         for f, sep in (("csv", ";" if coma else ","), ("tsv", "\t")):
             if f in formatos:
@@ -1564,17 +1566,17 @@ def exportar(d, tablas, graficas, columnas, base, nombre, formatos, coma=False, 
     if hojas and "xlsx" in formatos:
         for n, enc, datos in hojas:
             if len(enc) + max(map(len, datos), default=0) > FILAS_EXCEL:
-                avisar(f"  aviso: {n} no cabe completa en Excel ({FILAS_EXCEL} filas), usa csv para tenerla toda")
+                avisar(di("  aviso: {0} no cabe completa en Excel ({1} filas), usa csv para tenerla toda", n, FILAS_EXCEL))
         escribir_xlsx(base / f"{nombre}.xlsx", hojas)
     if "json" in formatos:
         (base / f"{nombre}.json").write_text(json.dumps(con_fechas(d), ensure_ascii=False, indent=1), encoding="utf-8")
     if tablas:
-        avisar(f"  {len(tablas)} hojas: {', '.join(f for f in DE_DATOS if f in formatos) or 'ningún formato de datos elegido'}")
+        avisar(di("  {0} hojas: {1}", len(tablas), ', '.join(f for f in DE_DATOS if f in formatos) or di("ningún formato de datos elegido")))
     if notas and (tx := texto_notas(d)):
-        (base / "notas.txt").write_text(tx, encoding="utf-8")
-        avisar("  notas.txt")
+        (base / di("notas.txt")).write_text(tx, encoding="utf-8")
+        avisar("  " + di("notas.txt"))
     if graficas and formatos & set(DE_GRAFICAS):
-        dg = base / "graficas"
+        dg = base / di("graficas")
         dg.mkdir(exist_ok=True)
 
         def una(g):
@@ -1592,7 +1594,7 @@ def exportar(d, tablas, graficas, columnas, base, nombre, formatos, coma=False, 
             return hechos, avisos
         with ThreadPoolExecutor(min(8, os.cpu_count() or 2)) as ex:
             for g, (hechos, avisos) in zip(graficas, ex.map(una, graficas)):
-                avisar(f"  {g['nombre']}: {', '.join(hechos) or 'no convertida'}" + "".join(f"\n    aviso: {a}" for a in avisos))
+                avisar(f"  {g['nombre']}: {', '.join(hechos) or di('no convertida')}" + "".join(di("\n    aviso: {0}", a) for a in avisos))
         if not any(dg.iterdir()):
             dg.rmdir()
 
@@ -1602,8 +1604,8 @@ def convertir(ruta, a):
     if a.lista:
         return mostrar(ruta, d, tablas)
     solo_g, solo_h = a.graficas and not a.hojas, a.hojas and not a.graficas
-    tablas = [] if solo_g else elegir(tablas, a.hojas, lambda t: t["claves"], "la hoja")
-    graficas = [] if solo_h else elegir(d["graficas"], a.graficas, lambda g: {g["nombre"].lower()}, "la gráfica")
+    tablas = [] if solo_g else elegir(tablas, a.hojas, lambda t: t["claves"], di("la hoja"))
+    graficas = [] if solo_h else elegir(d["graficas"], a.graficas, lambda g: {g["nombre"].lower()}, di("la gráfica"))
     letras = {p.strip().lower() for p in (a.columnas or "").split(",") if p.strip()}
     if letras:
         for t in tablas:
@@ -1611,50 +1613,67 @@ def convertir(ruta, a):
                 t["cols"] = [c for c in t["cols"] if {c["nombre"].lower(), c["largo"].lower()} & letras]
         tablas = [t for t in tablas if t["cols"]]
         if not tablas:
-            raise ValueError("ninguna hoja tiene esas columnas")
+            raise ValueError(di("ninguna hoja tiene esas columnas"))
     base = carpeta_nueva(a.salida or ruta.parent, ruta.stem)
     print(f"{ruta.name} ({version(d)}) → {base}")
     for x in d.get("avisos", ()):
-        print(f"  aviso: {x}")
+        print(di("  aviso: {0}", x))
     exportar(d, tablas, graficas, columnas, base, ruta.stem, a.formatos, a.coma, a.ppp, not (a.hojas or a.graficas), print)
 
 
 def main():
-    p = argparse.ArgumentParser(description="Convierte archivos .opj y .opju de Origin. Sin argumentos abre la ventana, y sin -f pregunta a qué formatos.",
+    previo = argparse.ArgumentParser(add_help=False, allow_abbrev=False)  # el idioma se necesita antes que la ayuda
+    previo.add_argument("--idioma", "--lang", choices=("es", "en"))
+    if elegido := previo.parse_known_args()[0].idioma:
+        idioma.usar(elegido)
+    es = idioma.actual == "es"
+    ejemplos = ("datos.opj -f xlsx", "datos.opj -f csv --hojas Book1,Book3 --columnas A,F", "datos.opj -f png,svg --graficas Graph1", "*.opj -f todo -o ~/salida") if es else \
+               ("data.opj -f xlsx", "data.opj -f csv --sheets Book1,Book3 --columns A,F", "data.opj -f png,svg --graphs Graph1", "*.opj -f all -o ~/output")
+    p = argparse.ArgumentParser(description=di("Convierte archivos .opj y .opju de Origin. Sin argumentos abre la ventana, y sin -f pregunta a qué formatos."),
                                 formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False,
-                                epilog="formatos:\n" + "\n".join(f"  {k:5} {v}" for k, v in FORMATOS.items()) +
-                                "\n\nejemplos:\n  orizuru datos.opj -f xlsx\n  orizuru datos.opj -f csv --hojas Book1,Book3 --columnas A,F\n  orizuru datos.opj -f png,svg --graficas Graph1\n  orizuru *.opj -f todo -o ~/salida")
-    p.add_argument("archivos", nargs="*", type=Path, metavar="archivo.opj")
-    p.add_argument("-h", "--help", "--ayuda", action="help", help="muestra esta ayuda")
+                                epilog=di("formatos:") + "\n" + "\n".join(f"  {k:5} {di(v)}" for k, v in FORMATOS.items()) +
+                                "\n\n" + di("ejemplos:") + "".join(f"\n  orizuru {e}" for e in ejemplos))
+
+    def opcion(cortas, nombre, ingles, ayuda, **k):
+        """Los dos nombres sirven siempre, la ayuda muestra el del idioma actual."""
+        visible, otro = (nombre, ingles) if es else (ingles, nombre)
+        destino = nombre[2:]
+        p.add_argument(*cortas, visible, dest=destino, help=di(ayuda), **k)
+        if otro != visible:
+            p.add_argument(otro, dest=destino, help=argparse.SUPPRESS, **{**k, "default": argparse.SUPPRESS})
+    lista = di("LISTA")
+    p.add_argument("archivos", nargs="*", type=Path, metavar=di("archivo.opj"))
+    opcion(["-h"], "--ayuda", "--help", "muestra esta ayuda", action="help")
     p.add_argument("--version", action="version", version=f"orizuru {VERSION}")
-    p.add_argument("-g", "--ventana", action="store_true", help="abre el archivo en la ventana")
-    p.add_argument("-f", "--formatos", type=leer_formatos, metavar="LISTA", help="formatos separados por comas, o «todo»")
-    p.add_argument("-l", "--lista", action="store_true", help="solo muestra lo que contiene el archivo")
-    p.add_argument("-o", "--salida", type=Path, metavar="CARPETA", help="dónde dejar el resultado (normalmente, junto al archivo)")
-    p.add_argument("--hojas", metavar="LISTA", help="solo estas hojas, por nombre o etiqueta")
-    p.add_argument("--columnas", metavar="LISTA", help="solo estas columnas, por letra o nombre")
-    p.add_argument("--graficas", metavar="LISTA", help="solo estas gráficas")
-    p.add_argument("--coma", action="store_true", help="coma decimal en csv, txt y tsv, y punto y coma como separador del csv")
-    p.add_argument("--ppp", type=int, default=300, help="resolución de los PNG (300)")
-    p.add_argument("--codificacion", default="cp1252", help="de los textos viejos de Windows (cp1252, cp1251 para cirílico...)")
+    opcion(["-g"], "--ventana", "--window", "abre el archivo en la ventana", action="store_true")
+    opcion(["-f"], "--formatos", "--formats", "formatos separados por comas, o «todo»", type=leer_formatos, metavar=lista)
+    opcion(["-l"], "--lista", "--list", "solo muestra lo que contiene el archivo", action="store_true")
+    opcion(["-o"], "--salida", "--output", "dónde dejar el resultado (normalmente, junto al archivo)", type=Path, metavar=di("CARPETA"))
+    opcion([], "--hojas", "--sheets", "solo estas hojas, por nombre o etiqueta", metavar=lista)
+    opcion([], "--columnas", "--columns", "solo estas columnas, por letra o nombre", metavar=lista)
+    opcion([], "--graficas", "--graphs", "solo estas gráficas", metavar=lista)
+    opcion([], "--coma", "--decimal-comma", "coma decimal en csv, txt y tsv, y punto y coma como separador del csv", action="store_true")
+    opcion([], "--ppp", "--dpi", "resolución de los PNG (300)", type=int, default=300, metavar="N")
+    opcion([], "--codificacion", "--encoding", "de los textos viejos de Windows (cp1252, cp1251 para cirílico...)", default="cp1252", metavar="CP")
+    opcion([], "--idioma", "--lang", "idioma de los mensajes, es o en (normalmente, el del sistema)", choices=("es", "en"))
     for salida in (sys.stdout, sys.stderr):
         if WINDOWS and salida:
             salida.reconfigure(encoding="utf-8", errors="replace")
     a = p.parse_args()
     if not LECTOR.exists():
-        sys.exit(f"Falta compilar el lector: cd {AQUI} && cmake -B build && cmake --build build --target leer_opj")
+        sys.exit(di("Falta compilar el lector: cd {0} && cmake -B build && cmake --build build --target leer_opj", AQUI))
     if a.ventana or not a.archivos:
         try:
             from ventana import abrir
         except ImportError as e:
-            sys.exit(f"La ventana necesita PySide6 ({e}). El comando funciona sin él, mira orizuru --ayuda")
+            sys.exit(di("La ventana necesita PySide6 ({0}). El comando funciona sin él, mira orizuru --ayuda", e))
         sys.exit(abrir(a.archivos))
     if not a.formatos and not a.lista:
         if sys.stdin.isatty():
             try:
                 preguntar(a)
             except (EOFError, KeyboardInterrupt):
-                sys.exit("\nCancelado")
+                sys.exit(di("\nCancelado"))
         else:
             a.formatos = set(NORMALES)
     mal = 0

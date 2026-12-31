@@ -2,7 +2,7 @@
 
 *[English](README.en.md)*
 
-Una orizuru es la grulla de papel: una hoja que se vuelve figura. Este programa convierte proyectos de Origin (`.opj` y `.opju`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos.
+Una orizuru es la grulla de papel: una hoja que se vuelve figura. Este programa convierte proyectos de Origin (`.opj` y `.opju`) a Excel, CSV y otros formatos sin tener Origin. También recupera las gráficas en PDF, PNG, SVG y **LaTeX editable** (PGFPlots). Funciona en Linux, con ventana o por comandos, en español o en inglés.
 
 ![Vista previa de una gráfica](capturas/grafica.png)
 
@@ -69,6 +69,8 @@ orizuru *.opj -f todo -o ~/salida
 ```
 
 El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conversión anterior. Todas las opciones están en `orizuru --ayuda`. El comando anterior, `convertir-opj`, sigue funcionando.
+
+El idioma es el del sistema: español si está en español, y si no, inglés. Para elegirlo se usa `--idioma es` o `--idioma en`, o la variable `ORIZURU_LANG`. Los nombres de las opciones sirven en los dos idiomas.
 
 ## Límites
 

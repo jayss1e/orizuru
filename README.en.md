@@ -2,9 +2,9 @@
 
 *[Español](README.md)*
 
-An orizuru is the paper crane: a sheet that becomes a figure. This program converts Origin projects (`.opj` and `.opju`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in Spanish for now.
+An orizuru is the paper crane: a sheet that becomes a figure. This program converts Origin projects (`.opj` and `.opju`) to Excel, CSV and other formats without Origin. It also recovers the graphs as PDF, PNG, SVG and **editable LaTeX** (PGFPlots). It runs on Linux, with a window or from the command line. The interface is in English or Spanish, depending on your system.
 
-![Graph preview](capturas/grafica.png)
+![Graph preview](capturas/graph.png)
 
 ## Features
 
@@ -13,7 +13,7 @@ An orizuru is the paper crane: a sheet that becomes a figure. This program conve
 - **Real preview:** the window shows the files that will be created, with their content and size. The graphs you see are the ones that get saved.
 - **Large curves:** LaTeX only receives the points that change the drawing. Data files always contain all of them.
 
-![Choosing sheets and columns](capturas/datos.png)
+![Choosing sheets and columns](capturas/data.png)
 
 ## How it differs
 
@@ -43,11 +43,16 @@ cmake --install build --prefix ~/.local
 ```bash
 orizuru                       # open the window
 orizuru data.opj -l           # list the contents
-orizuru data.opj -f xlsx,pdf  # choose formats ("todo" means all)
-orizuru data.opj -f csv --hojas Book1 --columnas A,F   # some sheets and columns
+orizuru -g data.opj           # open the file in the window
+orizuru data.opj              # ask for the formats
+orizuru data.opj -f xlsx,pdf
+orizuru data.opj -f csv --sheets Book1,Book3 --columns A,F
+orizuru *.opj -f all -o ~/output
 ```
 
-Output goes to `data_convertido/`. Earlier conversions are never overwritten.
+Output goes to `data_converted/`. Earlier conversions are never overwritten. All the options are in `orizuru --help`.
+
+The language is taken from the system. To choose it, use `--lang en` or `--lang es`, or set the `ORIZURU_LANG` variable, which also applies to the window. The options work in both languages. The keys inside the `json` file are always in Spanish.
 
 ## Limitations
 

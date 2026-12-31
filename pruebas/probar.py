@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pruebas del motor. Uso: python pruebas/probar.py [ruta de leer_opj]. Las de LaTeX se saltan si no está instalado."""
+import ast
 import csv
 import math
+import os
 import random
+import re
 import shutil
 import sys
 import tempfile
 import struct
 import unittest
+import unittest.mock
 import zipfile
 import zlib
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
+import idioma
 import mapa
 import motor
 
 if len(sys.argv) > 1:
     motor.LECTOR = Path(sys.argv.pop(1)).resolve()
+idioma.usar("es")
+RAIZ = AQUI.parent
 MUESTRAS = AQUI / "muestras"
 HAY_LATEX = shutil.which("pdflatex") and shutil.which("pdftocairo")
 callar = lambda _: None
@@ -214,6 +221,35 @@ class Pruebas(unittest.TestCase):
             with self.assertRaises(ValueError) as e:
                 motor.cargar(f, "cp1252")
             self.assertIn(dice, str(e.exception))
+
+    def test_traducciones(self):
+        """Todo texto que pasa por di() tiene traducción, con los mismos datos, y no sobra ninguna."""
+        usadas = set(motor.FORMATOS.values()) | set(motor.RAROS.values()) | {motor.OPJU, motor.RUTA_RARA, "polar", "ternaria", "liborigin falló", "liborigin no pudo leer el archivo", "Datos"}
+        for f in ("motor.py", "leer_opju.py", "ventana.py"):
+            for n in ast.walk(ast.parse((RAIZ / f).read_text(encoding="utf-8"))):
+                if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("di", "plural", "opcion"):
+                    usadas |= {a.value for a in n.args[{"di": 0, "plural": 1, "opcion": 3}[n.func.id]:][:2 if n.func.id == "plural" else 1] if isinstance(a, ast.Constant)}
+        self.assertEqual((usadas - set(idioma.EN), set(idioma.EN) - usadas), (set(), set()))
+        for es, en in idioma.EN.items():
+            self.assertEqual(sorted(re.findall(r"{.*?}", es)), sorted(re.findall(r"{.*?}", en)), es)
+
+    def test_ingles(self):
+        self.addCleanup(idioma.usar, idioma.actual)
+        idioma.usar("en")
+        d, tablas, columnas = motor.cargar(MUESTRAS / "puntos-y-errores.opju", "cp1252")
+        dichos = []
+        motor.exportar(d, tablas, [], columnas, self.tmp / "s", "x", {"csv"}, avisar=dichos.append)
+        self.assertIn("  sheets (1): csv", dichos)
+        self.assertEqual(motor.carpeta_nueva(self.tmp, "a").name, "a_converted")
+        (self.tmp / "malo.opj").write_bytes(b"hola")
+        with self.assertRaisesRegex(ValueError, "does not look like"):
+            motor.cargar(self.tmp / "malo.opj", "cp1252")
+
+    def test_idioma_del_sistema(self):
+        for v, sale in (({"LANG": "es_MX.UTF-8"}, "es"), ({"LANG": "de_DE.UTF-8"}, "en"), ({"LANG": "es_ES", "LC_ALL": "C"}, "en"), ({"LANG": "en_US", "LANGUAGE": "es:en"}, "es"),
+                        ({"LANG": "es_MX", "ORIZURU_LANG": "en"}, "en")):
+            with unittest.mock.patch.dict(os.environ, v, clear=True):
+                self.assertEqual(idioma.del_sistema(), sale, v)
 
     def test_no_pisa(self):
         motor.carpeta_nueva(self.tmp, "a").mkdir()

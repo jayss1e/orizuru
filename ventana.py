@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QGridLayout
                                QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QSplitter, QStackedWidget, QTabBar,
                                QTableView, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+import idioma
 import motor
+from idioma import di
 
 DATO = Qt.ItemDataRole.UserRole
 ICONO = motor.AQUI / "icono.svg"
@@ -27,7 +29,7 @@ def tam(n):
 
 
 def plural(n, uno, varios):
-    return f"{n} {uno if n == 1 else varios}"
+    return f"{n} {di(uno if n == 1 else varios)}"
 
 
 class Tarea(QRunnable):
@@ -131,20 +133,20 @@ class Ventana(QMainWindow):
 
     # ---------- construcción ----------
     def armar(self):
-        abrir = QPushButton(QIcon.fromTheme("document-open"), "Abrir…")
+        abrir = QPushButton(QIcon.fromTheme("document-open"), di("Abrir…"))
         abrir.clicked.connect(self.pedir_archivo)
         ac = QAction(self)
         ac.setShortcut(QKeySequence.StandardKey.Open)
         ac.triggered.connect(self.pedir_archivo)
         self.addAction(ac)
-        self.nombre = QLabel("Ningún archivo abierto")
+        self.nombre = QLabel(di("Ningún archivo abierto"))
         arriba = QHBoxLayout()
         arriba.addWidget(abrir)
         arriba.addWidget(self.nombre, 1)
 
         # izquierda: qué contiene
         self.arbol = QTreeWidget()
-        self.arbol.setHeaderLabels(["Qué convertir", "Cuánto"])
+        self.arbol.setHeaderLabels([di("Qué convertir"), di("Cuánto")])
         self.arbol.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.arbol.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.arbol.header().setStretchLastSection(False)
@@ -154,7 +156,7 @@ class Ventana(QMainWindow):
         # centro: cómo queda
         self.titulo = QLabel()
         self.titulo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.mensaje = QLabel("Arrastra aquí un archivo .opj\no ábrelo con el botón de arriba")
+        self.mensaje = QLabel(di("Arrastra aquí un archivo .opj o .opju\no ábrelo con el botón de arriba"))
         self.mensaje.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.mensaje.setWordWrap(True)
         self.tabla = QTableView()
@@ -195,29 +197,30 @@ class Ventana(QMainWindow):
         v = QVBoxLayout(derecha)
         v.setContentsMargins(0, 0, 0, 0)
         for tit, grupo in (("Datos", motor.DE_DATOS), ("Gráficas", motor.DE_GRAFICAS)):
-            g = QGroupBox(tit)
+            g = QGroupBox(di(tit))
             r = QGridLayout(g)
             for i, (f, explica) in enumerate(grupo.items()):
+                explica = di(explica)
                 c = self.casillas[f] = QCheckBox({"xlsx": "Excel", "tex": "LaTeX", "dat": "DAT"}.get(f, f.upper()))
                 c.setToolTip(f"{explica[0].upper()}{explica[1:]}")
                 c.setChecked(f in guardados)
                 c.toggled.connect(lambda *_: self.espera.start())
                 r.addWidget(c, i // 3, i % 3)
             v.addWidget(g)
-        self.casillas["json"].setToolTip("Todo el proyecto, para programar. Incluye también lo que no esté marcado a la izquierda.")
-        self.coma = QCheckBox("Coma decimal en CSV, TXT y TSV")
+        self.casillas["json"].setToolTip(di("Todo el proyecto, para programar. Incluye también lo que no esté marcado a la izquierda."))
+        self.coma = QCheckBox(di("Coma decimal en CSV, TXT y TSV"))
         self.coma.setChecked(self.ajustes.value("coma", False, bool))
         self.coma.toggled.connect(lambda *_: self.espera.start())
-        self.ppp = QSpinBox(minimum=50, maximum=1200, singleStep=50, suffix=" ppp")
+        self.ppp = QSpinBox(minimum=50, maximum=1200, singleStep=50, suffix=di(" ppp"))
         self.ppp.setValue(self.ajustes.value("ppp", 300, int))
         self.ppp.valueChanged.connect(lambda *_: self.espera_g.start())
         r = QHBoxLayout()
-        r.addWidget(QLabel("Resolución de los PNG"))
+        r.addWidget(QLabel(di("Resolución de los PNG")))
         r.addWidget(self.ppp)
         v.addWidget(self.coma)
         v.addLayout(r)
         self.archivos = QTreeWidget()
-        self.archivos.setHeaderLabels(["Se va a crear", "Tamaño"])
+        self.archivos.setHeaderLabels([di("Se va a crear"), di("Tamaño")])
         self.archivos.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.archivos.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.archivos.header().setStretchLastSection(False)
@@ -227,16 +230,16 @@ class Ventana(QMainWindow):
         v.addWidget(self.archivos, 1)
         self.total = QLabel()
         v.addWidget(self.total)
-        self.destino = QLineEdit(placeholderText="Junto al archivo original")
+        self.destino = QLineEdit(placeholderText=di("Junto al archivo original"))
         self.destino.setClearButtonEnabled(True)
-        otro = QPushButton("Cambiar…")
+        otro = QPushButton(di("Cambiar…"))
         otro.clicked.connect(self.pedir_destino)
         r = QHBoxLayout()
-        r.addWidget(QLabel("Guardar en"))
+        r.addWidget(QLabel(di("Guardar en")))
         r.addWidget(self.destino, 1)
         r.addWidget(otro)
         v.addLayout(r)
-        self.boton = QPushButton("Convertir")
+        self.boton = QPushButton(di("Convertir"))
         self.boton.setDefault(True)
         self.boton.setMinimumHeight(40)
         self.boton.clicked.connect(self.convertir)
@@ -254,7 +257,7 @@ class Ventana(QMainWindow):
         self.barra = QProgressBar(maximum=0, textVisible=False)
         self.barra.setFixedWidth(140)
         self.barra.hide()
-        self.ver_carpeta = QPushButton(QIcon.fromTheme("folder-open"), "Abrir carpeta")
+        self.ver_carpeta = QPushButton(QIcon.fromTheme("folder-open"), di("Abrir carpeta"))
         self.ver_carpeta.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.ultima))))
         self.ver_carpeta.hide()
         abajo = QHBoxLayout()
@@ -295,7 +298,7 @@ class Ventana(QMainWindow):
         d.setOption(QFileDialog.Option.ShowDirsOnly, solo_carpetas)
         d.setFileMode(QFileDialog.FileMode.Directory if solo_carpetas else QFileDialog.FileMode.ExistingFile)
         if not solo_carpetas:
-            d.setNameFilters(["Proyectos de Origin (*.opj *.OPJ *.opju)", "Todos (*)"])
+            d.setNameFilters([di("Proyectos de Origin (*.opj *.OPJ *.opju)"), di("Todos (*)")])
         d.setDirectory(carpeta)
         return d.selectedFiles()[0] if d.exec() and d.selectedFiles() else ""
 
@@ -303,11 +306,11 @@ class Ventana(QMainWindow):
 
     def pedir_archivo(self):
         inicio = str(self.ruta.parent if self.ruta else self.ajustes.value("carpeta", str(Path.home())))
-        if r := self.selector("Abrir proyecto de Origin", inicio):
+        if r := self.selector(di("Abrir proyecto de Origin"), inicio):
             self.abrir(Path(r))
 
     def pedir_destino(self):
-        if r := self.selector("Guardar en", self.destino.text() or str(self.ruta.parent if self.ruta else Path.home()), True):
+        if r := self.selector(di("Guardar en"), self.destino.text() or str(self.ruta.parent if self.ruta else Path.home()), True):
             self.destino.setText(r)
 
     def dragEnterEvent(self, e):
@@ -331,7 +334,7 @@ class Ventana(QMainWindow):
         self.titulo.clear()
         self.ver_carpeta.hide()
         self.nombre.setText(ruta.name)
-        self.decir("Leyendo…")
+        self.decir(di("Leyendo…"))
         self.estado.setText("")
         self.actualizar_botones()
 
@@ -339,13 +342,13 @@ class Ventana(QMainWindow):
             if vez != self.vez:
                 return
             if e:
-                self.decir(f"No se pudo abrir {ruta.name}\n\n{e}")
+                self.decir(di("No se pudo abrir {0}\n\n{1}", ruta.name, e))
                 return
             self.ruta = ruta.resolve()
             self.ajustes.setValue("carpeta", str(self.ruta.parent))
             self.d, self.tablas, self.columnas = r
             self.nombre.setText(f"<b>{ruta.name}</b> · {motor.version(self.d)} · {plural(len(self.tablas), 'hoja', 'hojas')}, {plural(len(self.d['graficas']), 'gráfica', 'gráficas')}"
-                                + "".join(f"<br>Aviso: {x}" for x in self.d.get("avisos", ())))
+                                + "".join(di("<br>Aviso: {0}", x) for x in self.d.get("avisos", ())))
             self.llenar()
             self.dibujar_todas()
         self.lanzar(lambda: motor.cargar(ruta, "cp1252"), listo)
@@ -363,7 +366,7 @@ class Ventana(QMainWindow):
                 i.setCheckState(0, Qt.CheckState.Checked)
             return i
         if self.tablas:
-            g = nodo(self.arbol, ["Hojas de datos", str(len(self.tablas))], None, True)
+            g = nodo(self.arbol, [di("Hojas de datos"), str(len(self.tablas))], None, True)
             for n, t in enumerate(self.tablas):
                 if t["cols"] is None:
                     nodo(g, [t["nombre"], f"{len(t['matriz'][0]) if t['matriz'] else 0} × {len(t['matriz'])}"], ("hoja", n))
@@ -373,21 +376,21 @@ class Ventana(QMainWindow):
                 for k, c in enumerate(t["cols"]):
                     i = nodo(h, [f"{c['nombre']}: {motor.titulo(c)}", ""], ("col", n, k))
                     if c["formula"]:
-                        i.setToolTip(0, f"{motor.titulo(c)}\nFórmula: {c['formula']}")
+                        i.setToolTip(0, di("{0}\nFórmula: {1}", motor.titulo(c), c['formula']))
             g.setExpanded(True)
         if self.d["graficas"]:
-            g = nodo(self.arbol, ["Gráficas", str(len(self.d["graficas"]))], None, True)
+            g = nodo(self.arbol, [di("Gráficas"), str(len(self.d["graficas"]))], None, True)
             for n, x in enumerate(self.d["graficas"]):
                 nodo(g, [x["nombre"], plural(sum(len(c["curvas"]) for c in x["capas"]), "curva", "curvas")], ("graf", n))
             g.setExpanded(True)
         if motor.texto_notas(self.d):
-            nodo(self.arbol, ["Notas", str(len(self.d["notas"]) or "")], ("notas",))
+            nodo(self.arbol, [di("Notas"), str(len(self.d["notas"]) or "")], ("notas",))
         self.arbol.blockSignals(False)
         primero = self.arbol.topLevelItem(0)
         if primero:
             self.arbol.setCurrentItem(primero.child(0) or primero)
         else:
-            self.decir("El archivo se leyó, pero no tiene hojas ni gráficas.")
+            self.decir(di("El archivo se leyó, pero no tiene hojas ni gráficas."))
 
     # ---------- lo elegido ----------
     def nodos(self):
@@ -458,7 +461,7 @@ class Ventana(QMainWindow):
 
     def mostrar_archivos(self, sitio, graf, formatos, error):
         if error:
-            self.estado.setText(f"No se pudo preparar la vista: {error}")
+            self.estado.setText(di("No se pudo preparar la vista: {0}", error))
             return
         previo = self.archivos.currentItem()
         previo = previo.data(0, DATO + 1) if previo else None
@@ -475,7 +478,7 @@ class Ventana(QMainWindow):
             for p in sorted(self.g_listas[n][0].iterdir()):
                 ext = p.suffix[1:]
                 if ext in quiere or (ext == "dat" and "tex" in quiere):
-                    lista.append((f"graficas/{p.name}", p))
+                    lista.append((f"{di('graficas')}/{p.name}", p))
         self.archivos.blockSignals(True)
         self.archivos.clear()
         grupos, suma = {}, 0
@@ -500,8 +503,8 @@ class Ventana(QMainWindow):
             i.setTextAlignment(1, Qt.AlignmentFlag.AlignRight)
         self.archivos.blockSignals(False)
         self.n_archivos = len(lista) + faltan
-        self.total.setText(f"<b>{plural(len(lista), 'archivo', 'archivos')}, {tam(suma)}</b>" + (f" · dibujando {plural(faltan, 'gráfica', 'gráficas')}…" if faltan else "")
-                           if lista or faltan else "No hay nada que crear: marca algo a la izquierda y un formato.")
+        self.total.setText(f"<b>{plural(len(lista), 'archivo', 'archivos')}, {tam(suma)}</b>" + (di(" · dibujando {0}…", plural(faltan, 'gráfica', 'gráficas')) if faltan else "")
+                           if lista or faltan else di("No hay nada que crear: marca algo a la izquierda y un formato."))
         for v in self.tmp.glob("d*"):  # ensayos viejos
             if v != sitio:
                 shutil.rmtree(v, ignore_errors=True)
@@ -552,7 +555,7 @@ class Ventana(QMainWindow):
         self.pestanas.hide()
         if not dato:
             self.titulo.setText(f"<b>{i.text(0)}</b>")
-            return self.decir("Elige un elemento de la lista para verlo.")
+            return self.decir(di("Elige un elemento de la lista para verlo."))
         if dato[0] in ("hoja", "col"):
             t = self.tablas[dato[1]]
             self.titulo.setText(f"<b>{t['nombre']}</b>")
@@ -561,7 +564,7 @@ class Ventana(QMainWindow):
                 hoja = i if dato[0] == "hoja" else i.parent()
                 elegidas = [k for k in range(hoja.childCount()) if hoja.child(k).checkState(0) == Qt.CheckState.Checked]
                 if not elegidas:
-                    return self.decir("No hay columnas marcadas, esta hoja no se va a convertir.")
+                    return self.decir(di("No hay columnas marcadas, esta hoja no se va a convertir."))
                 if dato[0] == "col" and dato[2] in elegidas:
                     col = elegidas.index(dato[2])
                 t = {**t, "cols": [t["cols"][k] for k in elegidas]}
@@ -569,14 +572,14 @@ class Ventana(QMainWindow):
         elif dato[0] == "graf":
             self.ver_grafica(dato[1])
         else:
-            self.titulo.setText("<b>Notas</b>")
+            self.titulo.setText(f"<b>{di('Notas')}</b>")
             self.poner_texto(motor.texto_notas(self.d))
 
     def ver_grafica(self, n):
         nombre = self.d["graficas"][n]["nombre"]
         if n not in self.g_listas:
             self.titulo.setText(f"<b>{nombre}</b>")
-            return self.decir("Dibujando…")
+            return self.decir(di("Dibujando…"))
         sitio, _, avisos = self.g_listas[n]
         png = next((p for p in sitio.glob("*.png") if not p.stem.endswith("_mapa")), None)
         self.titulo.setText(f"<b>{nombre}</b>" + (f" · {'. '.join(avisos)}" if avisos and png else ""))
@@ -585,7 +588,7 @@ class Ventana(QMainWindow):
             self.imagen.poner(png)
             self.vista.setCurrentWidget(self.imagen)
         else:
-            self.decir("Esta gráfica no se puede convertir:\n" + "\n".join(avisos))
+            self.decir(di("Esta gráfica no se puede convertir:\n") + "\n".join(avisos))
 
     def poner_texto(self, t):
         self.texto.setPlainText(t)
@@ -620,7 +623,7 @@ class Ventana(QMainWindow):
             with p.open(encoding="utf-8", errors="replace") as f:
                 t = f.read(200_000)
                 sigue = bool(f.read(1))
-            self.poner_texto(t + ("\n… (el archivo sigue, aquí solo se ve el principio)" if sigue else ""))
+            self.poner_texto(t + (di("\n… (el archivo sigue, aquí solo se ve el principio)") if sigue else ""))
 
     en_excel = []
 
@@ -640,20 +643,20 @@ class Ventana(QMainWindow):
         self.actualizar_botones()
         self.barra.show()
         self.ver_carpeta.hide()
-        self.estado.setText("Convirtiendo…")
+        self.estado.setText(di("Convirtiendo…"))
 
         def listo(_, e):
             self.ocupada = False
             self.barra.hide()
             self.actualizar_botones()
             if e:
-                self.estado.setText(f"No se pudo convertir: {e}")
+                self.estado.setText(di("No se pudo convertir: {0}", e))
                 return
             hechos = [p for p in base.rglob("*") if p.is_file()]
-            n_av = sum(a.count("aviso:") for a in avisos)
+            n_av = sum(a.count(di("aviso:")) for a in avisos)
             self.ultima = base
-            self.estado.setText(f"Listo: {plural(len(hechos), 'archivo', 'archivos')} ({tam(sum(p.stat().st_size for p in hechos))}) en {base}"
-                                + (f", con {plural(n_av, 'aviso', 'avisos')}" if n_av else ""))
+            self.estado.setText(di("Listo: {0} ({1}) en {2}", plural(len(hechos), 'archivo', 'archivos'), tam(sum(p.stat().st_size for p in hechos)), base)
+                                + (di(", con {0}", plural(n_av, 'aviso', 'avisos')) if n_av else ""))
             self.estado.setToolTip("\n".join(avisos))
             self.ver_carpeta.show()
         self.lanzar(lambda: motor.exportar(d, tablas, graf, columnas, base, stem, formatos, coma, ppp, notas, avisos.append, listas), listo)
@@ -676,7 +679,8 @@ def abrir(archivos):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Orizuru")
     app.setDesktopFileName("orizuru")
-    en_espanol(app)
+    if idioma.actual == "es":
+        en_espanol(app)
     ventanas = []
     for a in archivos or [None]:
         v = Ventana()

@@ -32,11 +32,13 @@ static int correr(void)
     PROCESS_INFORMATION p;
     s.cb = sizeof s;
     if (!CreateProcessW(NULL, orden, NULL, NULL, TRUE, 0, NULL, NULL, &s, &p)) {
+        BOOL es = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
 #ifdef VENTANA
-        MessageBoxW(NULL, L"No se encontró la carpeta \"python\". Descomprime el archivo .zip completo antes de abrir el programa.",
+        MessageBoxW(NULL, es ? L"No se encontró la carpeta \"python\". Descomprime el archivo .zip completo antes de abrir el programa."
+                             : L"The \"python\" folder was not found. Extract the whole .zip file before opening the program.",
                     L"Orizuru", MB_ICONERROR);
 #else
-        fwprintf(stderr, L"No se encontro la carpeta \"python\" junto al programa.\n");
+        fwprintf(stderr, es ? L"No se encontro la carpeta \"python\" junto al programa.\n" : L"The \"python\" folder was not found next to the program.\n");
 #endif
         return 1;
     }
