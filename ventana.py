@@ -283,7 +283,7 @@ class Ventana(QMainWindow):
         """Selector propio de Qt. El del sistema puede tardar segundos, porque a veces arranca otro programa."""
         if not self.dialogo:
             self.dialogo = QFileDialog(self)
-            self.dialogo.setOption(QFileDialog.Option.DontUseNativeDialog)
+            self.dialogo.setOption(QFileDialog.Option.DontUseNativeDialog, not motor.WINDOWS)
             self.dialogo.resize(860, 520)
             for x in self.dialogo.findChildren(QSplitter):
                 x.setSizes([150, 700])

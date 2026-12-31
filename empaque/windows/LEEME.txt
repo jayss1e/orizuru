@@ -1,0 +1,23 @@
+CONVERTIDOR DE ORIGIN PARA WINDOWS
+
+1. Descomprime el .zip completo.
+2. Abre "Convertidor de Origin.exe".
+
+No hay que instalar nada más. Desde la terminal se usa convertir-opj.exe,
+con "convertir-opj.exe --ayuda" se ven las opciones.
+
+Si Windows muestra "Windows protegió su PC", es porque el programa no está
+firmado. En "Más información" aparece "Ejecutar de todas formas".
+
+Código fuente: https://github.com/jayss1e/convertidor-origin
+Licencia: GPL 3, en LICENSE.txt
+
+Este paquete incluye otros programas libres, cada uno con su licencia:
+  Python (PSF)                       https://www.python.org
+  Qt y PySide6 (LGPL 3)              https://code.qt.io
+  Poppler (GPL)                      https://poppler.freedesktop.org
+    compilado por                    https://github.com/oschwartz10612/poppler-windows
+  liborigin (GPL)                    https://github.com/gerlachs/liborigin
+  pdfTeX y Kpathsea (GPL y LGPL)     https://tug.org/texlive
+  LaTeX, PGF y PGFPlots (LPPL, GPL)  https://ctan.org
+  Latin Modern (GUST) y AMS (OFL)    https://ctan.org

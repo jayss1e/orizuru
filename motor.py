@@ -8,7 +8,25 @@ from xml.sax.saxutils import escape
 
 VERSION = "0.1.0"
 AQUI = Path(__file__).resolve().parent
-LECTOR = next((p for p in (AQUI / "leer_opj", AQUI / "build" / "leer_opj") if p.exists()), AQUI / "build" / "leer_opj")
+WINDOWS = sys.platform == "win32"
+EXE = ".exe" if WINDOWS else ""
+LECTOR = next((p for p in (AQUI / f"leer_opj{EXE}", AQUI / "build" / f"leer_opj{EXE}") if p.exists()), AQUI / "build" / f"leer_opj{EXE}")
+TEX_PROPIO = AQUI / "tex"  # solo en el paquete de Windows, que trae un LaTeX mínimo
+
+
+def herramienta(nombre):
+    """Ruta de un programa: el que viene en el paquete o el instalado en el sistema. None si no hay."""
+    for p in (TEX_PROPIO / "bin" / "windows", AQUI / "poppler"):
+        if (p / f"{nombre}{EXE}").exists():
+            return str(p / f"{nombre}{EXE}")
+    return shutil.which(nombre)
+
+
+def correr(orden, **k):
+    """subprocess.run sin que en Windows aparezca una consola por cada programa."""
+    if WINDOWS:
+        k["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return subprocess.run(orden, stdin=subprocess.DEVNULL, capture_output=True, **k)
 
 # ---------- texto con formato de Origin ----------
 GRIEGAS = dict(zip("abgdezhqiklmnxoprstufcywGDQLXPSFYWjJV", [
@@ -81,7 +99,12 @@ def leer(ruta, codificacion):
     if firma[:4] != b"CPYA":
         raise ValueError("no parece un proyecto de Origin")
     try:
-        r = subprocess.run([LECTOR, ruta.resolve()], capture_output=True, timeout=120)
+        if WINDOWS:  # ahí el lector solo entiende rutas simples, se le da una copia con un nombre sencillo
+            with tempfile.TemporaryDirectory() as t:
+                shutil.copy(ruta, Path(t) / "proyecto.opj")
+                r = correr([LECTOR, "proyecto.opj"], cwd=t, timeout=120)
+        else:
+            r = correr([LECTOR, ruta.resolve()], timeout=120)
     except subprocess.TimeoutExpired:
         raise ValueError("el lector tardó demasiado, el archivo puede estar dañado")
     if r.returncode:
@@ -435,7 +458,7 @@ def dibujar(g, dir_, columnas, completa=False):
                     nota = ""
             else:
                 nota = ""
-            dat = f"{nombre}_{nc}_{k}.dat"
+            dat = f"{nombre if completa else 'curva'}_{nc}_{k}.dat"
             with (dir_ / dat).open("w") as f:
                 f.write("x y\n" + "".join(f"{(v, a)[not girada]!r} {(a, v)[not girada]!r}\n" if es_num(a) and es_num(v) else "nan nan\n" for a, v in pares))
             plots.append(nota + f"  \\addplot[{est}, forget plot] table {{{dat}}}{chr(92) + 'closedcycle' if c['t'] == AREA else ''};\n")
@@ -499,12 +522,14 @@ CANDADO = threading.Lock()
 
 def precompilado():
     """Ruta (sin extensión) del preámbulo ya cargado, o None. Ahorra leer PGFPlots en cada gráfica."""
+    if (TEX_PROPIO / "pre.fmt").exists():
+        return TEX_PROPIO / "pre"
     tex = shutil.which("pdflatex")
     if not tex:
         return None
     real = Path(tex).resolve()
     clave = hashlib.sha1(f"{PREAMBULO}{real}{real.stat().st_mtime}".encode()).hexdigest()[:12]
-    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "convertidor-origin"
+    cache = Path(os.environ.get("LOCALAPPDATA" if WINDOWS else "XDG_CACHE_HOME") or Path.home() / ".cache") / "convertidor-origin"
     fmt = cache / f"pre-{clave}.fmt"
     with CANDADO:
         try:
@@ -513,7 +538,7 @@ def precompilado():
             cache.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache) as t:
                 (Path(t) / "pre.tex").write_text(PREAMBULO + "\\dump\n", encoding="utf-8")
-                subprocess.run(["pdflatex", "-ini", "-interaction=batchmode", "-jobname=pre", "&pdflatex", "pre.tex"], cwd=t, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+                correr([tex, "-ini", "-interaction=batchmode", "-jobname=pre", "&pdflatex", "pre.tex"], cwd=t, timeout=60)
                 for viejo in cache.glob("pre-*.fmt"):
                     viejo.unlink(missing_ok=True)
                 os.replace(Path(t) / "pre.fmt", fmt)
@@ -522,21 +547,42 @@ def precompilado():
             return None  # se compila de la forma normal
 
 
+RUTA_RARA = "la carpeta del programa tiene letras que LaTeX no acepta en este Windows, muévela a otra, por ejemplo C:\\convertidor"
+
+
+def ruta_apta(ruta):
+    """El pdfTeX de Windows solo abre si su propia ruta cabe en el alfabeto configurado en la PC."""
+    try:
+        str(ruta).encode("mbcs" if WINDOWS else "utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def compilar(tex):
     """Compila el .tex en su carpeta. Devuelve (ruta del PDF o None, salida de LaTeX)."""
-    pdf, orden = tex.with_suffix(".pdf"), ["pdflatex", "-interaction=nonstopmode", "-halt-on-error"]
-    if not shutil.which("pdflatex"):
+    programa = herramienta("pdftex" if TEX_PROPIO.exists() else "pdflatex")
+    pdf, orden = tex.with_name("grafica.pdf"), [programa, "-interaction=nonstopmode", "-halt-on-error", "-jobname=grafica"]
+    if not programa:
         return None, "No está instalado pdflatex, hace falta TeX Live con PGFPlots para las gráficas.".encode()
+    if TEX_PROPIO.exists() and not ruta_apta(TEX_PROPIO):
+        return None, RUTA_RARA.encode()
     entorno = {**os.environ, "extra_mem_top": "8000000", "extra_mem_bot": "8000000"}
     pre = precompilado()
     if pre:
-        corto = tex.with_name(tex.stem + "-pre.tex")
+        corto = tex.with_name("grafica-pre.tex")
         corto.write_text(tex.read_text(encoding="utf-8").removeprefix(PREAMBULO), encoding="utf-8")
-        r = subprocess.run([*orden, f"-fmt={pre}", f"-jobname={tex.stem}", corto.name], cwd=tex.parent, env=entorno, stdin=subprocess.DEVNULL, capture_output=True)
+        formato = pre
+        if WINDOWS:  # con un nombre relativo no importa qué letras tenga la ruta
+            formato = "pre"
+            shutil.copy(pre.with_suffix(".fmt"), tex.parent / "pre.fmt")
+        r = correr([*orden, f"-fmt={formato}", corto.name], cwd=tex.parent, env=entorno)
         corto.unlink()
         if r.returncode == 0 and pdf.exists():
             return pdf, r.stdout
-    r = subprocess.run([*orden, tex.name], cwd=tex.parent, env=entorno, stdin=subprocess.DEVNULL, capture_output=True)
+        if TEX_PROPIO.exists():
+            return None, r.stdout  # el LaTeX mínimo solo trabaja con el preámbulo precompilado
+    r = correr([*orden, tex.name], cwd=tex.parent, env=entorno)
     return (pdf if r.returncode == 0 and pdf.exists() else None), r.stdout
 
 
@@ -560,17 +606,21 @@ def hacer_grafica(g, destino, columnas, formatos, ppp):
             if not pdf:
                 log = destino / f"{tex.stem}.log"
                 log.write_bytes(salida)
-                avisos.append(f"LaTeX falló, el detalle está en {log.name}")
+                avisos.append(RUTA_RARA if salida == RUTA_RARA.encode() else f"LaTeX falló, el detalle está en {log.name}")
             else:
                 if "pdf" in formatos:
-                    shutil.copy(pdf, destino)
+                    shutil.copy(pdf, destino / f"{tex.stem}.pdf")
                     hechos.append("pdf")
-                if "png" in formatos:
-                    subprocess.run(["pdftocairo", "-png", "-singlefile", "-r", str(ppp), pdf, destino / tex.stem], check=True)
-                    hechos.append("png")
-                if "svg" in formatos:
-                    subprocess.run(["pdftocairo", "-svg", pdf, destino / f"{tex.stem}.svg"], check=True)
-                    hechos.append("svg")
+                cairo = herramienta("pdftocairo")
+                for f, opciones, sale in (("png", ["-png", "-singlefile", "-r", str(ppp)], "grafica"), ("svg", ["-svg"], "grafica.svg")):
+                    if f not in formatos:
+                        continue
+                    if not cairo:
+                        avisos.append(f"falta pdftocairo, de Poppler, para hacer el {f}")
+                        continue
+                    correr([cairo, *opciones, pdf.name, sale], cwd=ligera, check=True)
+                    shutil.copy(ligera / f"grafica.{f}", destino / f"{tex.stem}.{f}")
+                    hechos.append(f)
         return hechos, avisos
 
 
@@ -781,6 +831,9 @@ def main():
     p.add_argument("--coma", action="store_true", help="coma decimal en csv, txt y tsv, y punto y coma como separador del csv")
     p.add_argument("--ppp", type=int, default=300, help="resolución de los PNG (300)")
     p.add_argument("--codificacion", default="cp1252", help="de los textos viejos de Windows (cp1252, cp1251 para cirílico...)")
+    for salida in (sys.stdout, sys.stderr):
+        if WINDOWS and salida:
+            salida.reconfigure(encoding="utf-8", errors="replace")
     a = p.parse_args()
     if not LECTOR.exists():
         sys.exit(f"Falta compilar el lector: cd {AQUI} && cmake -B build && cmake --build build --target leer_opj")
