@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Convierte proyectos de Origin (.opj) a Excel, CSV, JSON y gráficas en PDF, PNG, SVG o PGFPlots."""
+"""Convierte proyectos de Origin (.opj y .opju) a Excel, CSV, JSON y gráficas en PDF, PNG, SVG o PGFPlots."""
 import argparse, csv, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice, zip_longest
 from pathlib import Path
 from xml.sax.saxutils import escape
+
+import leer_opju
 
 VERSION = "0.1.0"
 AQUI = Path(__file__).resolve().parent
@@ -86,16 +88,23 @@ def texto(s, tex=False, griega=False):
 
 
 # ---------- lectura ----------
-OPJU = """está en el formato nuevo (.opju), que este convertidor todavía no lee.
-  Se convierte con Origin Viewer, el visor gratuito de Origin para Windows:
+OPJU = """es un .opju que este convertidor no entiende ({}).
+  Se puede convertir con Origin Viewer, el visor gratuito de Origin para Windows:
   abre ahí el archivo y usa File > Save Project As > OPJ. Ese .opj ya se puede convertir aquí."""
+
+
+def version(d):
+    return f"Origin {d['version']:g}" if d["version"] else "Origin 2018 o posterior"
 
 
 def leer(ruta, codificacion):
     with ruta.open("rb") as f:
         firma = f.read(5)
     if firma == b"CPYUA":
-        raise ValueError(OPJU)
+        try:
+            return leer_opju.proyecto(ruta.read_bytes())
+        except leer_opju.NoEntendido as e:
+            raise ValueError(OPJU.format(e)) from None
     if firma[:4] != b"CPYA":
         raise ValueError("no parece un proyecto de Origin")
     try:
@@ -141,6 +150,8 @@ def preparar(col):
 def titulo(col, tex=False):
     n = texto(col["largo_crudo"], tex) or col["nombre"]
     u = texto(col["unidad_cruda"], tex)
+    if u[:1] + u[-1:] in ("()", "[]"):  # ya venía entre paréntesis
+        u = u[1:-1].strip()
     return f"{n} ({u})" if u and f"({u})" not in n else n
 
 
@@ -665,7 +676,7 @@ def elegir(todos, pedidos, claves, que):
 
 
 def mostrar(ruta, d, tablas):
-    print(f"{ruta.name} (Origin {d['version']:g})")
+    print(f"{ruta.name} ({version(d)})")
     for t in tablas:
         if t["cols"] is None:
             print(f"  matriz {t['nombre']}: {len(t['matriz'][0]) if t['matriz'] else 0} × {len(t['matriz'])}")
@@ -809,12 +820,14 @@ def convertir(ruta, a):
         if not tablas:
             raise ValueError("ninguna hoja tiene esas columnas")
     base = carpeta_nueva(a.salida or ruta.parent, ruta.stem)
-    print(f"{ruta.name} (Origin {d['version']:g}) → {base}")
+    print(f"{ruta.name} ({version(d)}) → {base}")
+    for x in d.get("avisos", ()):
+        print(f"  aviso: {x}")
     exportar(d, tablas, graficas, columnas, base, ruta.stem, a.formatos, a.coma, a.ppp, not (a.hojas or a.graficas), print)
 
 
 def main():
-    p = argparse.ArgumentParser(description="Convierte archivos .opj de Origin. Sin argumentos abre la ventana, y sin -f pregunta a qué formatos.",
+    p = argparse.ArgumentParser(description="Convierte archivos .opj y .opju de Origin. Sin argumentos abre la ventana, y sin -f pregunta a qué formatos.",
                                 formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False,
                                 epilog="formatos:\n" + "\n".join(f"  {k:5} {v}" for k, v in FORMATOS.items()) +
                                 "\n\nejemplos:\n  convertir-opj datos.opj -f xlsx\n  convertir-opj datos.opj -f csv --hojas Book1,Book3 --columnas A,F\n  convertir-opj datos.opj -f png,svg --graficas Graph1\n  convertir-opj *.opj -f todo -o ~/salida")

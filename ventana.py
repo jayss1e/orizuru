@@ -344,7 +344,7 @@ class Ventana(QMainWindow):
             self.ruta = ruta.resolve()
             self.ajustes.setValue("carpeta", str(self.ruta.parent))
             self.d, self.tablas, self.columnas = r
-            self.nombre.setText(f"<b>{ruta.name}</b> · Origin {self.d['version']:g} · {plural(len(self.tablas), 'hoja', 'hojas')}, {plural(len(self.d['graficas']), 'gráfica', 'gráficas')}")
+            self.nombre.setText(f"<b>{ruta.name}</b> · {motor.version(self.d)} · {plural(len(self.tablas), 'hoja', 'hojas')}, {plural(len(self.d['graficas']), 'gráfica', 'gráficas')}")
             self.llenar()
             self.dibujar_todas()
         self.lanzar(lambda: motor.cargar(ruta, "cp1252"), listo)

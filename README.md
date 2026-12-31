@@ -70,7 +70,7 @@ El resultado queda en `datos_convertido/`. Nunca se escribe encima de una conver
 
 ## Límites
 
-- No lee `.opju`, el formato nuevo. [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardarlo como `.opj`. Para sacar solo los números también sirve origin_data_rescue.
+- De los `.opju`, el formato nuevo, solo lee las hojas: números, textos, nombres, unidades y comentarios. Es experimental, así que conviene revisar los datos. Las gráficas, matrices y notas todavía no. [Origin Viewer](https://www.originlab.com/viewer), gratuito y para Windows, puede guardar el archivo como `.opj`, y de ahí sí salen las gráficas.
 - Las gráficas 3D, los mapas de color, los contornos y las barras de error se omiten, con un aviso.
 - Las curvas apiladas salen sin el desfase que les pone Origin. El aviso depende de una estimación y puede faltar.
 - Las fechas salen como el número interno de Origin, con un aviso.
@@ -81,6 +81,8 @@ Se ha probado con archivos de Origin 7 a 9.95. **Si tienes un `.opj` que falle o
 
 ## Créditos y licencia
 
-La lectura de los archivos es de [liborigin](https://github.com/gerlachs/liborigin), incluida en `liborigin/` sin cambios en el código (versión `b848dc5`, sin sus pruebas). Los archivos de `pruebas/muestras/` vienen del mismo proyecto.
+La lectura de los archivos es de [liborigin](https://github.com/gerlachs/liborigin), incluida en `liborigin/` sin cambios en el código (versión `b848dc5`, sin sus pruebas). Los archivos `.opj` de `pruebas/muestras/` vienen del mismo proyecto.
+
+La lectura de los `.opju` está en `leer_opju.py`. La forma en que van comprimidos los números se tomó de las notas de [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue), de I. Radulov (licencia MIT). El archivo `pruebas/muestras/textos-y-hojas.opju` es de Sikora y otros, [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), con licencia CC BY 4.0 y sin cambios salvo el nombre.
 
 Licencia GPL 3 o posterior. Origin es una marca de OriginLab Corporation. Este proyecto no tiene relación con esa empresa.

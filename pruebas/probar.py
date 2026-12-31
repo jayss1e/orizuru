@@ -41,6 +41,24 @@ class Pruebas(unittest.TestCase):
         _, tablas, _ = motor.cargar(MUESTRAS / "column-dataid-collision.opj", "cp1252")
         self.assertEqual(tablas[0]["cols"][1]["datos"][:3], [2, 4, 5])
 
+    def test_opju(self):
+        d, tablas, _ = motor.cargar(MUESTRAS / "textos-y-hojas.opju", "cp1252")
+        self.assertEqual([t["nombre"] for t in tablas], ["Book1 Compressive strength", "Book1 Pulsement early compressive strength",
+                                                         "Book1 Percentage rise in density"])
+        a, b = tablas[0]["cols"][:2]
+        self.assertEqual(a["datos"], ["NM0", "NM5", "NM10", "NM15", "NM20", "NM30"])
+        self.assertEqual(b["datos"], [50, 49, 43.3, 42.3, 34.8, 35.9])
+        self.assertEqual(motor.titulo(b), "7 d Compressive strength")
+        self.assertTrue(any("gráficas" in x for x in d["avisos"]))
+
+    def test_opju_danado(self):
+        b = (MUESTRAS / "textos-y-hojas.opju").read_bytes()
+        for n in range(0, len(b), 97):
+            try:
+                motor.leer_opju.proyecto(b[:n])
+            except ValueError:
+                pass
+
     def test_rechaza(self):
         for contenido, dice in ((b"CPYUA 4.3380 #\n", "opju"), (b"hola", "no parece"), (b"CPYA 4.2673 552#\nbasura", "")):
             f = self.tmp / "malo.opj"

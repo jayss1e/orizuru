@@ -49,7 +49,7 @@ Output goes to `data_convertido/`. Earlier conversions are never overwritten.
 
 ## Limitations
 
-- `.opju` files are not supported. The free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save them as `.opj`, and origin_data_rescue can extract their numbers.
+- For `.opju` files, only worksheets are read: numbers, text, names, units and comments. This is experimental, so check your data. Graphs, matrices and notes are not read yet. The free [Origin Viewer](https://www.originlab.com/viewer) for Windows can save the file as `.opj`, which does give you the graphs.
 - 3D graphs, colour maps, contours and error bars are skipped, with a warning.
 - Stacked curves lose the offset Origin applies. The warning relies on a heuristic and may be missing.
 - Dates are written as Origin's internal number, with a warning.
@@ -60,6 +60,8 @@ Tested with files from Origin 7 to 9.95. If you have an `.opj` that fails, or on
 
 ## Credits and license
 
-Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in `liborigin/` with its source unchanged (commit `b848dc5`, without its tests). The files in `pruebas/muestras/` come from the same project.
+Files are read by [liborigin](https://github.com/gerlachs/liborigin), bundled in `liborigin/` with its source unchanged (commit `b848dc5`, without its tests). The `.opj` files in `pruebas/muestras/` come from the same project.
+
+`.opju` files are read by `leer_opju.py`. How the numbers are compressed was taken from the notes of [origin_data_rescue](https://github.com/iliya-radulov/origin_data_rescue) by I. Radulov (MIT license). `pruebas/muestras/textos-y-hojas.opju` is by Sikora et al., [10.5281/zenodo.7622612](https://doi.org/10.5281/zenodo.7622612), licensed CC BY 4.0, unchanged except for its name.
 
 GPL 3 or later. Origin is a trademark of OriginLab Corporation. This project is not affiliated with it.
