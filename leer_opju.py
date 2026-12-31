@@ -210,6 +210,26 @@ def valores(b, ini, fin, otra=False, categorias=False):
         raise NoEntendido(str(e)) from None
 
 
+def ocultas(b, p):
+    """Renglones enmascarados de la columna cuyos valores acaban en p. Origin guarda su valor pero no los dibuja ni los usa en las cuentas.
+    Tras los valores van tres bloques: agregados, textos y la máscara, con un byte por renglón. Así lo describe quantized (F-1912)."""
+    r, p = b"", p + 2
+    try:
+        for _ in range(3):
+            n, p = entero(b, p)
+            r, p = b[p:p + n], p + n
+            if n:
+                if b[p] != 10:
+                    return []
+                p += 1
+        r = ceros(r + b"\0", 0, 1 << 24)[0] if len(r) > 4 else b""
+    except (NoEntendido, IndexError):
+        return []
+    if len(r) <= 44 or struct.unpack_from("<I", r, 4)[0] != len(r) or max(r[40:-4]) > 1:
+        return []
+    return [i for i, x in enumerate(r[40:-4]) if x]
+
+
 def textos(b, p, v):
     """Cambia cada lugar de texto por su texto, que está en un bloque comprimido tras la columna."""
     marca = b"_MSER_STRINGS_PSET\x05\x01"
@@ -442,6 +462,8 @@ def bloques(b, p):
             que = "capa"
         elif 125 < n < 200 and NOMBRE_ROTULO.match(r, 0x46):
             que = "rotulo"
+        elif n == 45 and r[2] in (2, 4) and not any(r[:2] + r[3:11]):
+            que = "corte"
         elif 500 < n < 600:
             que = {0x10: "columna", 0x11: "eje", 1: "curva" if 512 < n < 522 else ""}.get(r[0], "")
         if que:
@@ -507,10 +529,40 @@ def subida(r):
     return list(v[1:]) if v[0] == 1 and all(abs(x) < 1e300 for x in v) and v[1] and v[4] else None
 
 
+GUIAS = {"vline", "hline", "sline", "zoomrect"}  # marcas de las herramientas de Origin, no son parte del dibujo
+
+
+def figura(r, uno, rect):
+    """Una línea, flecha, rectángulo o elipse. El 0x10 del tipo dice que va detrás de los datos."""
+    f = {"detras": bool(r[2] & 0x10), "color": tinta(r, 0x6B), "claro": min(r[0x6F], 100), "rect": rect}
+    if r[2] & 1:
+        return f | {"clase": "elipse" if uno[0] in (2, 3) else "rect", "grosor": corto(uno, 5) / 500, "estilo": uno[8], "relleno": tinta(uno, 0x42)}
+    n = 4 if uno[0] & 15 == 4 else 2  # con cuatro es una curva de Bézier
+    puntas = [[uno[k], corto(uno, k + 4) / 500, corto(uno, k + 8) / 500] for k in (0x60, 0x6C)]  # forma, ancho y largo
+    return f | {"clase": "linea", "grosor": corto(uno, 0x13) / 500, "estilo": uno[0x12], "en": ("capa", "pagina", "datos", "datos")[r[0x28] & 3], "puntas": puntas,
+                "puntos": [[real(uno, 0x20 + 8 * i), real(uno, 0x40 + 8 * i)] for i in range(n)]}
+
+
+def suelta(capa, r, uno):
+    """Agrega una línea o figura si se ve y es parte del dibujo."""
+    n = cadena(r, 0x46, 41)
+    if len(r) > 0x6F and not r[0x28] & 0x10 and n.lower() not in GUIAS and not n.startswith("Digitize") and len(uno) >= (0x5A if r[2] & 1 else 0x78):
+        capa["figuras"].append(figura(r, uno, list(struct.unpack_from("<4h", r, 3))))
+
+
+def forma_de_caja(dos):
+    """Cómo son los diagramas de caja de una capa."""
+    return {"bigotes": dos[0x0D], "caja": dos[0x0E], "por": real(dos, 0x30), "puntos": bool(dos[0x40] & 4), "atipicos": bool(dos[0x40] & 0x40),
+            "sin_caja": bool(dos[0x42] & 0x80), "barra": bool(dos[0x43] & 2), "solo_media": len(dos) > 330 and dos[330] == 0}
+
+
 def rotular(capa, r, uno, dos):
-    """Pone en la capa un rótulo: título de eje, leyenda, texto suelto o ajuste."""
+    """Pone en la capa un rótulo: título de eje, leyenda, texto suelto, figura o ajuste."""
     n, texto, rect = cadena(r, 0x46, 41), cadena(dos), list(struct.unpack_from("<4h", r, 3))
     oculto = r[0x28] & 0x10
+    if r[2] & 0xEF in (0x21, 0x22):
+        suelta(capa, r, uno)
+        return
     if n in ("XB", "YL"):
         capa[n[0].lower()]["titulo"] = "" if oculto else texto
     elif n in ("XT", "YR"):  # el eje del otro lado, vale si el normal no tiene título
@@ -521,9 +573,8 @@ def rotular(capa, r, uno, dos):
         capa["leyenda"], capa["rect_leyenda"] = texto, rect
     elif n == "__BCO2" and len(dos) >= 0x30:
         capa["hist"] = [real(dos, 0x10), real(dos, 0x28), real(dos, 0x20)]
-        if len(dos) >= 0x44:  # cómo son sus diagramas de caja
-            capa["caja"] = {"bigotes": dos[0x0D], "caja": dos[0x0E], "por": real(dos, 0x30), "puntos": bool(dos[0x40] & 4), "atipicos": bool(dos[0x40] & 0x40),
-                            "sin_caja": bool(dos[0x42] & 0x80), "barra": bool(dos[0x43] & 2)}
+        if len(dos) >= 0x44:
+            capa["caja"] = forma_de_caja(dos)
     elif n == "&0":
         capa["cascada"] = True
     elif n == "ZCOLORS":
@@ -542,8 +593,16 @@ NIVELES = b"\x01\x58\x80\x09\x98\x03\x40\xb3"  # así empieza lo que sigue a una
 
 def niveles(b, p):
     """Los niveles y colores de un mapa, que van tras su curva, o None."""
+    return niveles_de(detras(b, p))
+
+
+def detras(b, p):
+    """Lo que Origin guarda después de una curva, ya descomprimido."""
     q = b.find(NIVELES, p, p + 600)
-    s = ceros(b, q, 1 << 20)[0] if q >= 0 else b""
+    return ceros(b, q, 1 << 20)[0] if q >= 0 else b""
+
+
+def niveles_de(s):
     i = s.find(b"\x76\x11\x11\x11", 0x100)
     if i < 0:
         return None
@@ -553,6 +612,123 @@ def niveles(b, p):
     reg = [s[i + 0xAA + k * paso:i + 0xAA + (k + 1) * paso] for k in range(n + 5)]  # el 2 va por debajo, el 3 en los huecos y luego los niveles
     return {"niveles": [real(r, 8) for r in reg[4:]], "colores": [tinta(r, 0) for r in reg[4:]], "abajo": tinta(reg[2], 0), "hueco": tinta(reg[3], 0),
             "lineas": [not r[42] & 2 for r in reg[4:]], "rotulos": [bool(r[42] & 1) for r in reg[4:]], "color_linea": tinta(reg[4], 36), "grosor": corto(reg[4], 34) / 500}
+
+
+LISTA = b"\x63\x11\x11\x11"  # una lista de colores: marca, 4 bytes, cuántos y los colores
+RELLENO = bytes.fromhex("41000000fcfffffffcffffffe2e2e201d00700009a99993e")
+
+
+def aparte(r, s):
+    """Lo que una curva guarda aparte de su estructura: un color por punto y hasta qué curva va rellena."""
+    sale = {}
+    if len(r) < 0x136:
+        return sale
+    if r[0x1C] & 2 and r[0x1E] & 0x40 and len(r) > 0x11E and r[0x55] & 8:  # como en las notas de quantized (F-951 y F-1361)
+        i = s.find(RELLENO)
+        sale["hasta"] = max(1, s[i + 42] if 0 <= i < len(s) - 42 else 1)
+        sale["claro"] = r[0x11E] / 255 if r[0x9D] & 2 else 0
+        if r[0xC8] & 0x60 == 0x40 and r[0xC8] & 31 < 4:  # degradado: hacia dónde y su segundo color
+            sale["degradado"] = [r[0xC8] & 31, tinta(r, 0xDA)]
+    sale["relleno_simbolo"] = tinta(r, 0x12E)
+    k = 0xC2 if r[0x4C] in (203, 215) else 0x12E if sale["relleno_simbolo"]["tipo"] == 5 else 0x132
+    a, _, como, tipo = r[k:k + 4]
+    if tipo == 0x20 and not a or tipo == 0 and a >= 0x64 and a != 0xFF and como & 0x48:
+        listas = []
+        i = s.find(LISTA)
+        while i >= 0:
+            n = min(int.from_bytes(s[i + 8:i + 12], "little"), 10000, (len(s) - i - 12) // 4)
+            listas.append([tinta(s, i + 12 + 4 * j) for j in range(n)])
+            i = s.find(LISTA, i + 12)
+        propias = [t for t in listas if t != [{"tipo": 2, "regular": j} for j in range(len(t))]]  # la de siempre es la paleta en orden
+        sale["pintas"] = {"modo": "renglon" if tipo else "mapa" if como & 0x40 else "categoria", "lista": next(iter(propias + listas), []),
+                          "mueve": 0 if tipo else (a - 0x64) * (1 if como & 0x40 else -1)}
+        if como & 0x40 and not tipo and (m := niveles_de(s)):
+            sale["pintas"] |= {"niveles": m["niveles"], "lista": m["colores"], "abajo": m["abajo"]}
+    return sale
+
+
+PAREJAS = b"\x46\x11\x11\x11"  # las otras columnas que usa una curva: marca, 4 bytes, largo, cuántas y (papel, número de columna)
+
+
+def papeles(s):
+    """{papel: número de columna}. En los vectores, 13 y 14 son la X y la Y de la punta."""
+    i = s.find(PAREJAS)
+    if not 0 <= i <= len(s) - 16:
+        return {}
+    n = min(int.from_bytes(s[i + 12:i + 16], "little"), (len(s) - i - 16) // 8, 50)
+    return dict(struct.unpack_from("<II", s, i + 16 + 8 * j) for j in range(n))
+
+
+def de_que_columna(cu, columnas):
+    cs = [c["nombre"] for c in columnas]
+    i = cs.index(cu["y"]) + cu["pintas"].pop("mueve") if cu["y"] in cs else -1
+    cu["pintas"]["columna"] = cs[i] if 0 <= i < len(cs) else ""
+
+
+def corte(r):
+    """(eje, [desde, hasta, paso de después, en qué por ciento del eje va]) o None."""
+    d = [real(r, k) for k in (0x0B, 0x13, 0x1B, 0x23)] if len(r) >= 0x2B and r[2] in (2, 4) else [None]
+    return None if None in d else ("x" if r[2] == 2 else "y", d)
+
+
+def completar(d):
+    """A un proyecto .opj le agrega lo que liborigin no interpreta. Los registros son los mismos del .opju, sin comprimir."""
+    hojas, van = {}, []
+    for l in d["libros"]:
+        for i, h in enumerate(l["hojas"], 1):
+            hojas[l["nombre"] if i == 1 else f"{l['nombre']}@{i}"] = h["columnas"]
+    for g in d["graficas"]:  # liborigin recorta los nombres largos en las hojas, pero no en las curvas
+        for cu in (cu for p in g["capas"] for cu in p["curvas"]):
+            cs = hojas.get(re.sub(r"^[A-Z]_", "", cu["datos"]), [])
+            for e in "xy":
+                if len(cu[e]) > 9 and not any(c["nombre"] == cu[e] for c in cs):
+                    cortas = [c for c in cs if len(c["nombre"]) > 8 and cu[e].startswith(c["nombre"])]
+                    if len(cortas) == 1:
+                        cortas[0]["nombre"] = cu[e]
+    funs = {f["nombre"]: f for f in d["funciones"]}
+    tapadas = {n: m for n, m in d.pop("mascaras", [])}
+    for libro, cs in hojas.items():
+        for c in cs:
+            l, _, h = libro.partition("@")
+            n = f"{l}_{c['nombre']}" + (f"@{h}" if h else "")
+            if m := [i for i in tapadas.get(n, ()) if i < len(c["datos"]) and c["datos"][i] not in (None, "")]:
+                c["ocultas"] = m
+                van.append((n, len(m)))
+    for p in (p for g in d["graficas"] for p in g["capas"]):
+        r = bytes.fromhex(p.pop("crudo", ""))
+        p |= {"cortes": {"x": [], "y": []}, "figuras": [], "girada": len(r) > 0x68 and bool(r[0x68] & 0x40), "cien": len(r) > 0xFC and bool(r[0xFC] & 0x40),
+              "coordenadas": ("", "polar desde arriba" if r[0xAA] & 0x20 else "polar", "ternaria", "")[r[0xAA] & 3] if len(r) > 0xAA else ""}
+        caja, barra = bytes.fromhex(p.pop("caja_cruda", "")), bytes.fromhex(p.pop("barra_cruda", ""))
+        if len(caja) >= 0x44:
+            p["caja"] = forma_de_caja(caja)
+        p["barra"] = list(struct.unpack_from("<4h", barra, 3)) if len(barra) > 0x28 and not barra[0x28] & 0x10 else None
+        for q in p.pop("cortes_crudos", ()):
+            if (x := corte(bytes.fromhex(q))) and x[1] not in p["cortes"][x[0]]:
+                p["cortes"][x[0]].append(x[1])
+        for q in p.pop("figuras_crudas", ()):
+            suelta(p, *map(bytes.fromhex, q))
+        for cu in p["curvas"]:
+            r, s = bytes.fromhex(cu.pop("crudo", "")), bytes.fromhex(cu.pop("aparte", ""))
+            if len(r) > 0x0F:
+                cu["filas"] = list(struct.unpack_from("<ii", r, 7))
+            if f := subida(r):
+                cu["desfase"] = f
+            cu |= aparte(r, s)
+            if cu["datos"].startswith("F_") and (f := funs.get(cu["y"])) and "desfase" not in cu and None not in (f["desde"], f["hasta"]):
+                n = max(2, min(cu.get("filas", [0, 0])[1], 1000)) if cu.get("filas", [0, 0])[1] > 1 else 200
+                cu["filas"], cu["desfase"] = [0, n], [1, 0, f["desde"], (f["hasta"] - f["desde"]) / (n - 1)]
+            if cu["datos"].startswith("F_") and cu["y"] in funs:
+                cu["funcion"] = {"nombre": cu["y"], "formula": funs[cu["y"]]["formula"]}
+            if "pintas" in cu:
+                de_que_columna(cu, hojas.get(re.sub(r"^[A-Z]_", "", cu["datos"]), []))
+    if van:
+        d.setdefault("avisos", []).append(aviso_ocultas(van))
+    return d
+
+
+def aviso_ocultas(van):
+    n = [k for k, _ in van]
+    return f"{sum(c for _, c in van)} celdas están enmascaradas en Origin, sus valores van en las tablas pero no en las gráficas: {', '.join(n[:8])}{'...' if len(n) > 8 else ''}"
 
 
 def virtuales(b, libros):
@@ -621,13 +797,16 @@ def graficas(b, p, donde, equis, fuentes):
             continue
         elif que == "capa":
             capa = {e: {"min": real(r, k), "max": real(r, k + 8), "paso": real(r, k + 16), "escala": r[k + 0x29], "etiquetas": [True, True], "factor": "", "titulo": ""} for e, k in (("x", 0x0F), ("y", 0x3A))}
-            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": False, "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "coordenadas": ("", "polar", "ternaria", "")[r[0xAA] & 3], "desfase": [0, 0], "hist": [None] * 3,
-                     "leyenda": "", "textos": [], "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
+            capa |= {"rect": list(struct.unpack_from("<4h", r, 0x71)), "rect_leyenda": [0] * 4, "cascada": False, "cien": bool(r[0xFC] & 0x40), "girada": bool(r[0x68] & 0x40), "coordenadas": ("", "polar desde arriba" if r[0xAA] & 0x20 else "polar", "ternaria", "")[r[0xAA] & 3], "desfase": [0, 0], "hist": [None] * 3,
+                     "leyenda": "", "textos": [], "figuras": [], "cortes": {"x": [], "y": []}, "curvas": [], "otros": {}, "barra": None, "es3d": False, "hoja": False, "ejes": 0}
             g["capas"].append(capa)
         elif capa and que == "rotulo":
             q = fin + (b[fin:fin + 1] == b"\0")
             uno, q = b[q:q + 1] == b"\x80" and bloque(b, q) or (b"", q)
             rotular(capa, r, uno, contenido(b, q))
+        elif capa and que == "corte":  # desde, hasta, paso de después y en qué por ciento del eje va
+            if (x := corte(r)) and x[1] not in capa["cortes"][x[0]]:
+                capa["cortes"][x[0]].append(x[1])
         elif capa and que == "eje":  # son seis por eje, la tercera y la quinta dicen si se ven los números
             n, capa["ejes"] = capa["ejes"], capa["ejes"] + 1
             if n < 12 and n % 6 in (2, 4):
@@ -641,6 +820,9 @@ def graficas(b, p, donde, equis, fuentes):
                                    "estilo": r[0x12], "grosor": corto(r, 0x15) / 500, "color": tinta(r, 0x16A), "color_simbolo": tinta(r, 0x132), "relleno": tinta(r, 0xC2), "area": r[0x1C] == 2, "tipo_area": r[0x1E],
                                    "borde": tinta(r, 0xD2), "grosor_borde": corto(r, 0xD0) / 500, "interior": r[0x18],
                                    "simbolo": r[0x17], "tam": corto(r, 0x19) / 500, "ancho": r[0x14], "desfase": subida(r), "filas": list(struct.unpack_from("<ii", r, 7))})
+            capa["curvas"][-1] |= aparte(r, detras(b, fin))
+            if r[0x4C] == 218 and {13, 14} <= (ps := papeles(detras(b, fin))).keys() and ps[13] in donde and ps[14] in donde:
+                capa["curvas"][-1]["punta"] = [["T_" + donde[ps[q]][0], donde[ps[q]][1]] for q in (13, 14)]
             if isinstance(f := fuentes.get(ny), tuple):
                 capa["curvas"][-1]["funcion"] = {"nombre": f[0], "formula": f[1]}
             if r[0x4C] in MAPAS and (m := niveles(b, fin)):
@@ -849,7 +1031,7 @@ def proyecto(b):
 
 def armar(b):
     datos, extra, malas, orden, tras, sueltos = {}, {}, {}, [], 0, {}  # orden lleva también los repetidos
-    funs, espera = {}, funciones(b)
+    funs, espera, tapadas = {}, funciones(b), {}
 
     def contar(hasta):
         nonlocal tras
@@ -882,6 +1064,8 @@ def armar(b):
             while v and v[-1] in (None, ""):
                 v.pop()
             datos[k], extra[k] = v, etiquetas(b, p, len(b))
+            if m := [i for i in ocultas(b, p) if i < len(v) and v[i] not in (None, "")]:
+                tapadas[k] = m
     contar(len(b))
     num, equis, lugares, exacta = numeros(b, tras, orden)
     mats, textos_ = matrices(b, tras, {(k[0].lower(), lugares.get(k, k[1])): v for k, v in sueltos.items()}) if sueltos else [], notas(b, tras)
@@ -913,6 +1097,10 @@ def armar(b):
         hoja = libro["hojas"].setdefault(h, {"nombre": hojas.get((l, par.get((l, h)))) or e.get("hoja", ""), "columnas": []})
         hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": f[3][0] if f and f[3][0] in (2, 3, 4, 5) else 9, "formato": 0, "hoja": h - 1,
                                  "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), lugares.get((l, h), par.get((l, h))), c), ""), "datos": v})
+        if k in tapadas:
+            hoja["columnas"][-1]["ocultas"] = tapadas[k]
+    if tapadas:
+        avisos.append(aviso_ocultas([(f"{l}_{c}" + (f"@{h}" if h > 1 else ""), len(m)) for (l, h, c), m in tapadas.items()]))
     if enlaces:
         avisos.append(f"{len(enlaces)} hojas tienen tablas de resultados de Origin que solo enlazan a otras hojas, esas columnas se omiten")
     if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
@@ -931,6 +1119,10 @@ def armar(b):
             elif m := planas.get((k[0].lower(), lugares.get(k[:2], k[1]))):
                 fuentes[n] = de_matriz(m)
         dibujos = graficas(b, tras, donde, equis, fuentes)
+        for cu in (cu for g in dibujos for p in g["capas"] for cu in p["curvas"] if "pintas" in cu):
+            libro, _, h = cu["datos"][2:].partition("@")
+            hs = list(libros[libro]["hojas"].values()) if libro in libros else []
+            de_que_columna(cu, hs[int(h or 1) - 1]["columnas"] if len(hs) >= int(h or 1) else [])
     except (IndexError, struct.error):  # los datos valen aunque una gráfica venga dañada
         dibujos = []
         avisos.append("las gráficas están dañadas y no se pudieron leer")

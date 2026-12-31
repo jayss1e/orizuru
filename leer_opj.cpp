@@ -24,6 +24,17 @@ static string num(double v) {
 	auto r = ((double)f == v) ? to_chars(b, b + 64, f) : to_chars(b, b + 64, v);
 	return string(b, r.ptr);
 }
+// Los registros tal como vienen, que leer_opju.py entiende igual que los del .opju.
+static string hex(const string& s) {
+	static const char* d = "0123456789abcdef";
+	string r = "\"";
+	for (unsigned char c : s) { r += d[c >> 4]; r += d[c & 15]; }
+	return r + "\"";
+}
+static bool aparte(const Origin::GraphCurve& c) {
+	auto propio = [](const Origin::Color& q) { return q.type == Origin::Color::Indexing || q.type == Origin::Color::Mapping; };
+	return c.rawData.size() < (1 << 20) && (c.fillArea || propio(c.symbolColor) || propio(c.fillAreaColor));
+}
 static string color(const Origin::Color& c) {
 	string r = "{\"tipo\":" + to_string((int)c.type) + ",\"regular\":" + to_string((int)c.regular);
 	if (c.type == Origin::Color::Custom || c.type == Origin::Color::RGB)
@@ -109,6 +120,10 @@ int main(int argc, char** argv) {
 			     << ",\"leyenda\":" << txt(L.legend.text) << ",\"textos\":[";
 			for (size_t t = 0; t < L.texts.size(); t++) cout << (t ? "," : "") << "{\"texto\":" << txt(L.texts[t].text) << ",\"rect\":" << rect(L.texts[t].clientRect)
 				     << ",\"tam\":" << L.texts[t].fontSize << ",\"giro\":" << L.texts[t].rotation << ",\"color\":" << color(L.texts[t].color) << "}";
+			cout << "],\"crudo\":" << hex(L.raw) << ",\"caja_cruda\":" << hex(L.rawBox) << ",\"barra_cruda\":" << hex(L.rawScale) << ",\"cortes_crudos\":[";
+			for (size_t t = 0; t < L.rawBreaks.size(); t++) cout << (t ? "," : "") << hex(L.rawBreaks[t]);
+			cout << "],\"figuras_crudas\":[";
+			for (size_t t = 0; t < L.rawShapes.size(); t++) cout << (t ? "," : "") << "[" << hex(L.rawShapes[t].first) << "," << hex(L.rawShapes[t].second) << "]";
 			cout << "],\"curvas\":[";
 			for (size_t c = 0; c < L.curves.size(); c++) {
 				auto& C = L.curves[c];
@@ -117,7 +132,8 @@ int main(int argc, char** argv) {
 				     << ",\"estilo\":" << (int)C.lineStyle << ",\"grosor\":" << num(C.lineWidth) << ",\"color\":" << color(C.lineColor)
 				     << ",\"color_simbolo\":" << color(C.symbolColor) << ",\"relleno\":" << color(C.fillAreaColor) << ",\"area\":" << (C.fillArea ? "true" : "false")
 				     << ",\"tipo_area\":" << (int)C.fillAreaType << ",\"borde\":" << color(C.fillAreaPatternBorderColor) << ",\"grosor_borde\":" << num(C.fillAreaPatternBorderWidth)
-				     << ",\"interior\":" << (int)C.symbolInterior << ",\"simbolo\":" << (int)C.symbolShape << ",\"tam\":" << num(C.symbolSize);
+				     << ",\"interior\":" << (int)C.symbolInterior << ",\"simbolo\":" << (int)C.symbolShape << ",\"tam\":" << num(C.symbolSize) << ",\"crudo\":" << hex(C.raw);
+				if (aparte(C)) cout << ",\"aparte\":" << hex(C.rawData);
 				if (C.type == Origin::GraphCurve::Contour || C.type == Origin::GraphCurve::XYZContour) {
 					cout << ",\"z\":" << txt(C.zColumnName) << ",\"niveles\":[";
 					auto& v = C.colorMap.levels;
@@ -131,6 +147,13 @@ int main(int argc, char** argv) {
 			cout << "]}";
 		}
 		cout << "]}";
+	}
+	cout << "],\"mascaras\":[";
+	auto& mr = o.maskedRows();
+	for (size_t m = 0; m < mr.size(); m++) {
+		cout << (m ? "," : "") << "[" << txt(mr[m].first) << ",[";
+		for (size_t i = 0; i < mr[m].second.size(); i++) cout << (i ? "," : "") << mr[m].second[i];
+		cout << "]]";
 	}
 	cout << "],\"registro\":" << txt(o.resultsLogString()) << "}\n";
 }

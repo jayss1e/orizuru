@@ -69,6 +69,7 @@ public:
     std::vector<Origin::Note> notes;
     tree<Origin::ProjectNode> projectTree;
     std::string resultsLog;
+    std::vector<std::pair<std::string, std::vector<unsigned int>>> maskedRows; // dataset name, rows
     unsigned int windowsCount{ 0 };
     unsigned int fileVersion{ 0 }, buildVersion{ 0 };
 };

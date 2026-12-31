@@ -51,6 +51,7 @@ public:
     Origin::Excel &excel(std::vector<Origin::Excel>::size_type e) const; //!< get excel e
 
     const tree<Origin::ProjectNode> *project() const; //!< get project tree
+    const std::vector<std::pair<std::string, std::vector<unsigned int>>> &maskedRows() const; //!< masked cells of each dataset
     const std::string& resultsLogString() const; //!< get Results Log
 
 private:

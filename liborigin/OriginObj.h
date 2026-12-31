@@ -665,6 +665,7 @@ struct PercentileProperties
 
 struct GraphCurve
 {
+    std::string raw, rawData; // the whole record and what follows it, as stored
     enum Plot {
         Scatter3D = 101,
         Surface3D = 103,
@@ -989,6 +990,11 @@ struct ColorScale
 
 struct GraphLayer
 {
+    std::string raw; // the whole record, as stored
+    std::vector<std::string> rawBreaks;
+    std::string rawBox; // __BCO2, how box charts look
+    std::string rawScale; // header of the color scale
+    std::vector<std::pair<std::string, std::string>> rawShapes; // header and first block of lines, rectangles and circles
     Rect clientRect;
     TextBox legend;
     Color backgroundColor;

@@ -280,13 +280,108 @@ class Pruebas(unittest.TestCase):
         self.assertEqual([y for _, y in puntos([0, 3], [2, 5, 1, 1])], [2 * y + 5 for _, y in todos[:3]])
         self.assertEqual(antes, {k: c["datos"] for k, c in columnas.items()})
 
+    def test_mascara(self):
+        """Tres bloques tras los valores: agregados, textos y la máscara con un byte por renglón."""
+        r = bytes(4) + (44 + 6).to_bytes(4, "little") + bytes(32) + bytes([0, 1, 1, 0, 0, 1]) + bytes(4)
+        junto = b"\x32" + r  # un tramo sin comprimir de 50 bytes
+        b = b"??" + b"\0\0" + bytes([len(junto)]) + junto + b"\n\0"
+        self.assertEqual(motor.leer_opju.ocultas(b, 0), [1, 2, 5])
+        self.assertEqual(motor.leer_opju.ocultas(b.replace(b"\x32\0\0\0", b"\x33\0\0\0"), 0), [])
+        self.assertEqual(motor.leer_opju.ocultas(b"??\0\0\0\0", 0), [])
+
+    def test_ocultas_no_se_dibujan(self):
+        """Una celda enmascarada sigue en las tablas, pero no en la gráfica."""
+        d, _, columnas = motor.cargar(MUESTRAS / "puntos-y-errores.opju", "cp1252")
+        g = d["graficas"][0]
+        cu = next(c for p in g["capas"] for c in p["curvas"] if c["tipo"] in (200, 201, 202))
+        col = columnas[cu["datos"][2:], cu["y"]]
+        antes, col["ocultas"] = list(col["datos"]), [1]
+        motor.dibujar(g, self.tmp, columnas, True)
+        t = sorted(self.tmp.glob("*_1_1.dat"))[0].read_text().splitlines()
+        self.assertTrue(t[2].startswith("nan nan"))
+        self.assertFalse(t[1].startswith("nan"))
+        self.assertEqual(col["datos"], antes)
+
+    def test_ejes(self):
+        e = lambda a, b, escala=0, cortes=(), paso=None: motor.lugares.Eje({"min": a, "max": b, "escala": escala, "paso": paso}, cortes)
+        x = e(0, 150, 0, [[20, 50, 20, 40]], 10)
+        self.assertAlmostEqual(x.lugar(10), .2)
+        self.assertAlmostEqual(x.lugar(50), .42)
+        self.assertAlmostEqual(x.lugar(150), 1)
+        self.assertIsNone(x.lugar(30))
+        self.assertAlmostEqual(x.lugar(30, True), .42)
+        self.assertEqual([r for _, r in x.marcas()], ["0", "10", "60", "80", "100", "120", "140"])
+        # una línea que cruza el corte se interrumpe justo en sus orillas
+        self.assertEqual([None if a is None else round(a, 6) for a, _ in x.partir([(10, 0), (100, 9)], 0, True)], [.2, .4, None, .42, .71])
+        self.assertEqual([None if a is None else round(a, 6) for a, _ in x.partir([(100, 0), (10, 9)], 0, True)], [.71, .42, None, .4, .2])
+        self.assertAlmostEqual(e(0, 100, 0, [[20, 50, 20, 50]]).lugar(20), 20 / 70)  # 50 es repartir en proporción
+        al_reves = e(4000, 800, 0, [[2600, 1800, -200, 40]])
+        self.assertAlmostEqual(al_reves.lugar(3300), .2)
+        self.assertAlmostEqual(al_reves.lugar(800), 1)
+        self.assertFalse(e(0, 10, 0, [[20, 50, 20, 40]]).raro)  # el corte cae fuera
+        self.assertAlmostEqual(e(1, 5, 4).lugar(2), .625)
+        self.assertAlmostEqual(e(1, 99, 2).lugar(50), .5)
+        self.assertAlmostEqual(e(1, 99, 6).lugar(50), .5)
+        self.assertFalse(e(None, 5, 4).raro)
+
+    def test_figuras(self):
+        capa = {"rect": [1000, 1000, 5000, 3000], "girada": False}
+        x, y = (motor.lugares.Eje({"min": 0, "max": 10, "escala": 0, "paso": 1}) for _ in "xy")
+        negro = {"tipo": 2, "regular": 0}
+        f = {"clase": "linea", "detras": False, "color": negro, "claro": 0, "rect": [0] * 4, "grosor": 1, "estilo": 0, "en": "datos", "puntas": [[0, 0, 0], [1, 6, 9]], "puntos": [[0, 0], [10, 10]]}
+        dibuja = lambda f: motor.lugares.dibujar_figura(f, capa, x, y, (6000, 4000), .001, motor.color, motor.LINEAS)
+        t = dibuja(f)
+        self.assertIn("(1.000cm,-3.000cm)", t)
+        self.assertIn("\\fill", t)
+        self.assertIn("(5.000cm,-1.000cm)", t)
+        self.assertEqual(dibuja({**f, "puntos": [[1000, 1000], [1001, 1000]]}), "")  # fuera de la página
+        self.assertNotIn("\\fill", dibuja({**f, "puntos": [[0, 0], [1000, 0]]}))  # la punta queda fuera
+        self.assertIn("ellipse", dibuja({**f, "clase": "elipse", "relleno": negro, "rect": [1000, 1000, 2000, 2000]}))
+
+    def test_colores_por_punto(self):
+        rgb = lambda *c: {"tipo": 3, "regular": 0, "rgb": list(c)}
+        lista = [rgb(255, 0, 0), rgb(0, 0, 255)]
+        cols = {("L", "B"): {"datos": ["x", "y", "x"]}, ("L", "C"): {"datos": [.5, 1.5, 9.]}}
+        q = lambda p: motor.colores_por_punto({"pintas": p}, cols, "L", 3)
+        rojo, azul = (motor.color(c, 0) for c in lista)
+        self.assertEqual(q({"modo": "renglon", "lista": lista}), [rojo, azul, rojo])
+        self.assertEqual(q({"modo": "categoria", "lista": lista, "columna": "B"}), [rojo, azul, rojo])
+        self.assertEqual(q({"modo": "mapa", "lista": lista, "columna": "C", "niveles": [0, 1], "abajo": rgb(0, 0, 0)}), [rojo, azul, azul])
+        self.assertIsNone(q({"modo": "categoria", "lista": lista, "columna": "Z"}))
+
+    def test_alfabetos(self):
+        self.assertEqual(motor.texto("磁（", True), "\\oriental{gbsn}{磁}(")
+        self.assertEqual(motor.texto("Ж", True), "\\cirilico{Ж}")
+        self.assertEqual(motor.texto("Ж"), "Ж")
+        f = self.tmp / "a.tex"
+        f.write_text("a \\oriental{gbsn}{磁}\\cirilico{Ж} b", encoding="utf-8")
+        self.assertEqual(motor.sin_alfabetos(f).read_text(encoding="utf-8"), "a ?? b")
+        self.assertIsNone(motor.sin_alfabetos(f))
+
+    def test_polar_y_ternaria(self):
+        eje = lambda a, b: {"min": a, "max": b, "paso": None, "escala": 0, "etiquetas": [True, True]}
+        capa = {"coordenadas": "polar", "x": eje(0, 360), "y": eje(0, 10)}
+        ve = lambda f, *p: [round(v, 6) for v in f(*p)]
+        lugar = motor.lugares.marco_polar(capa, (0, 0, 8, 4), ["", ""])[1]  # el círculo cabe en el lado corto
+        self.assertEqual(ve(lugar, 0, 10), [.75, .5])
+        self.assertEqual(ve(lugar, 90, 10), [.5, 1])
+        self.assertIsNone(lugar(0, -1))
+        lugar = motor.lugares.marco_polar({**capa, "coordenadas": "polar desde arriba"}, (0, 0, 4, 4), ["", ""])[1]
+        self.assertEqual(ve(lugar, 0, 10), [.5, 1])
+        self.assertEqual(ve(lugar, 90, 10), [1, .5])
+        self.assertIsNone(motor.lugares.marco_polar({**capa, "x": eje(None, 1)}, (0, 0, 4, 4), ["", ""]))
+        lugar = motor.lugares.marco_ternario({"x": eje(0, 1), "y": eje(0, 1)}, (0, 0, 4, 4))[1]
+        self.assertEqual(ve(lugar, 0, 1)[0], 0)
+        self.assertEqual(ve(lugar, 0, 0)[0], 1)
+        self.assertEqual(ve(lugar, 1, 0)[0], .5)
+
     @unittest.skipUnless(HAY_LATEX, "sin LaTeX")
     def test_graficas(self):
         for f in ("data+graph-7.0.opj", "reciprocal-scale-x.opj", "puntos-y-errores.opju"):
             d, _, columnas = motor.cargar(MUESTRAS / f, "cp1252")
             hechos, avisos = motor.hacer_grafica(d["graficas"][0], self.tmp, columnas, set(motor.DE_GRAFICAS), 100)
             self.assertEqual(set(hechos), set(motor.DE_GRAFICAS))
-            self.assertEqual(bool(avisos), f.startswith("recip"))
+            self.assertEqual(avisos, [])
 
 
 if __name__ == "__main__":

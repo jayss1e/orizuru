@@ -13,7 +13,7 @@ target_link_libraries(leer_opj origin_static)
 
 set(DESTINO ${CMAKE_INSTALL_DATADIR}/orizuru)
 install(TARGETS leer_opj DESTINATION ${DESTINO})
-install(FILES motor.py leer_opju.py mapa.py ventana.py icono.svg DESTINATION ${DESTINO})
+install(FILES motor.py leer_opju.py mapa.py ejes.py ventana.py icono.svg DESTINATION ${DESTINO})
 install(PROGRAMS orizuru DESTINATION ${DESTINO})
 install(CODE "
   set(bin \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")

@@ -387,7 +387,15 @@ bool OriginAnyParser::readDataSetElement()
     if (dse_mask_size > 0) {
         curpos = file.tellg();
         LOG_PRINT(logfile, ", ends at %" PRId64 " [0x%" PRIx64 "]\n", curpos, curpos)
-        // TODO: extract mask values from dse_mask
+        // own size at 4, then one byte per row from 40 on
+        if (dse_mask_size > 44) {
+            vector<unsigned int> rows;
+            for (unsigned int i = 40; i + 4 < dse_mask_size; i++)
+                if (dse_mask[i] == 1)
+                    rows.push_back(i - 40);
+            if (!rows.empty())
+                maskedRows.emplace_back(name.c_str(), rows);
+        }
         // go to end of dataset mask
         file.seekg(dsm_start + dse_mask_size + 1, ios_base::beg);
     }
@@ -1596,6 +1604,7 @@ void OriginAnyParser::getLayerProperties(const string &lye_header, unsigned int 
         glayer.exchangedAxes = ((g & 0x40) != 0);
 
         stmp.str(lye_header.substr(0x71));
+        glayer.raw = lye_header;
         GET_SHORT(stmp, glayer.clientRect.left)
         GET_SHORT(stmp, glayer.clientRect.top)
         GET_SHORT(stmp, glayer.clientRect.right)
@@ -1797,6 +1806,8 @@ void OriginAnyParser::getAnnotationProperties(const string &anhd, unsigned int a
              (0x21 for Circle/Rect, 0x22 for Line/Arrow, 0x23 for Polygon/Polyline)
          */
         unsigned char ankind = anhd[0x02];
+        if ((ankind & 0xEF) == 0x21 || (ankind & 0xEF) == 0x22)
+            glayer.rawShapes.emplace_back(anhd, andt1);
         if (ankind == 0x22) { // Line/Arrow
             if ((attach == Origin::Scale) && (andt1sz > 0x5F)) {
                 if (type == 2) {
@@ -1997,7 +2008,10 @@ void OriginAnyParser::getAnnotationProperties(const string &anhd, unsigned int a
             glayer.legend =
                     TextBox(text, r, color, fontSize, rotation / 10, tab,
                             (BorderType)(border >= 0x80 ? border - 0x80 : None), (Attach)attach);
+        } else if (sec_name == "SPECTRUM1") {
+            glayer.rawScale = anhd;
         } else if (sec_name == "__BCO2") { // histogram
+            glayer.rawBox = andt2.substr(0, 400);
             stmp.str(andt2.substr(0x10));
             GET_DOUBLE(stmp, glayer.histogramBin)
             stmp.str(andt2.substr(0x20));
@@ -2362,6 +2376,13 @@ void OriginAnyParser::getCurveProperties(const string &cvehd, unsigned int cvehd
                 spreadSheets[ispread].columns[col_index].valueType = Day;
                 spreadSheets[ispread].columns[col_index].valueTypeSpecification = c2;
                 break;
+            case 0x12: // Time, Date, Month and Day of Text&Numeric columns
+            case 0x13:
+            case 0x14:
+            case 0x15:
+                spreadSheets[ispread].columns[col_index].valueType = (ValueType)(c1 & 0x0F);
+                spreadSheets[ispread].columns[col_index].valueTypeSpecification = c2 >= 0x80 ? c2 - 0x80 : c2;
+                break;
             default: // Text
                 spreadSheets[ispread].columns[col_index].valueType = Text;
                 break;
@@ -2484,6 +2505,13 @@ void OriginAnyParser::getCurveProperties(const string &cvehd, unsigned int cvehd
                 excels[iexcel].sheets[isheet].columns[col_index].valueType = Day;
                 excels[iexcel].sheets[isheet].columns[col_index].valueTypeSpecification = c2;
                 break;
+            case 0x12: // Time, Date, Month and Day of Text&Numeric columns
+            case 0x13:
+            case 0x14:
+            case 0x15:
+                excels[iexcel].sheets[isheet].columns[col_index].valueType = (ValueType)(c1 & 0x0F);
+                excels[iexcel].sheets[isheet].columns[col_index].valueTypeSpecification = c2 >= 0x80 ? c2 - 0x80 : c2;
+                break;
             default: // Text
                 excels[iexcel].sheets[isheet].columns[col_index].valueType = Text;
                 break;
@@ -2552,6 +2580,8 @@ void OriginAnyParser::getCurveProperties(const string &cvehd, unsigned int cvehd
             graphs[igraph].is3D = true;
 
         curve.lineConnect = cvehd[0x11];
+        curve.raw = cvehd;
+        curve.rawData = cvedt;
         curve.lineStyle = cvehd[0x12];
         curve.boxWidth = cvehd[0x14];
 
@@ -2848,6 +2878,7 @@ void OriginAnyParser::getAxisBreakProperties(const string &abdata, unsigned int 
     } else { // graph
 
         GraphLayer &glayer = graphs[igraph].layers[ilayer];
+        glayer.rawBreaks.push_back(abdata);
         unsigned char h = abdata[0x02];
         if (h == 2) {
             glayer.xAxisBreak.minorTicksBefore = glayer.xAxis.minorTicks;

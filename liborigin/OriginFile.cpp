@@ -263,6 +263,11 @@ Origin::Excel &OriginFile::excel(vector<Origin::Excel>::size_type e) const
     return parser->excels[e];
 }
 
+const vector<pair<string, vector<unsigned int>>> &OriginFile::maskedRows() const
+{
+    return parser->maskedRows;
+}
+
 const string& OriginFile::resultsLogString() const
 {
     return parser->resultsLog;
