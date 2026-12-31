@@ -146,6 +146,37 @@ class Pruebas(unittest.TestCase):
         self.assertAlmostEqual(altura(1), 49.4)
         self.assertAlmostEqual(altura(2), 49.4 + 3.8561)
 
+    def test_apiladas_a_100(self):
+        d, _, columnas = motor.cargar(MUESTRAS / "puntos-y-errores.opju", "cp1252")
+        capa = d["graficas"][0]["capas"][0]
+        capa["cien"] = True
+        for c in capa["curvas"]:
+            c.update(tipo=motor.COLUMNAS, x="A")
+        motor.dibujar(d["graficas"][0], self.tmp, columnas)
+        ultima = (self.tmp / f"curva_1_{len(capa['curvas'])}.dat").read_text().split("\n")[2].split()[1]
+        self.assertAlmostEqual(float(ultima), 100)
+
+    def test_cuantil(self):
+        """Valores comprobados contra una caja dibujada por Origin."""
+        v = [11, 14, 16, 16, 17, 18, 28, 32]
+        self.assertEqual([motor.cuantil(v, p) for p in (.25, .5, .75)], [15, 16.5, 23])
+        self.assertEqual(motor.cuantil([9, 10, 11, 11, 13], .25), 10)
+
+    def test_caja(self):
+        como = {"bigotes": 4, "caja": 2, "por": 1.0, "puntos": False, "atipicos": False, "sin_caja": True, "barra": False}
+        dibujo = motor.dibujar_caja([1., 2., 3., None], 1, como, {"ancho": 80}, "color=black", None, "black", False)
+        self.assertIn("(axis cs:1,1.0) -- (axis cs:1,3.0)", dibujo)  # el promedio más y menos una desviación estándar
+        self.assertEqual(motor.dibujar_caja([None, "a"], 1, como, {}, "", None, "", False), "")
+
+    def test_no_toma_otra_hoja(self):
+        d = motor.leer(MUESTRAS / "textos-y-hojas.opju", "cp1252")
+        _, _, columnas = motor.cargar(MUESTRAS / "textos-y-hojas.opju", "cp1252")
+        for b in d["libros"]:
+            primera = {c["nombre"] for c in b["hojas"][0]["columnas"]}
+            for h in b["hojas"][1:]:
+                for c in h["columnas"]:
+                    self.assertEqual((b["nombre"], c["nombre"]) in columnas, c["nombre"] in primera)
+
     def test_categorias(self):
         self.assertEqual(motor.posiciones(["a", "b"], [5, 6], {"min": .5, "max": 2.5})[0], [1, 2])
 
@@ -190,6 +221,8 @@ class Pruebas(unittest.TestCase):
     def test_texto(self):
         self.assertEqual(motor.texto(r"\b(\g(a))\+(1/2) \(x197)"), "α^1/2 " + chr(0x197))
         self.assertEqual(motor.texto(r"\g(a)\+(2)\-(i)", True), r"$\alpha$\textsuperscript{2}\textsubscript{i}")
+        self.assertEqual(motor.texto("k\x04A\x7f"), "kA□")
+        self.assertNotIn("?", motor.texto("\x7f", True))
 
     def test_aligerar_respeta_el_error(self):
         """Ningún punto original queda más lejos del trazo que el error anunciado."""

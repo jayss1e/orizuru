@@ -761,7 +761,10 @@ def etiquetas(b, p, fin):
     while 0 < k and p < fin and p - k < 2000:
         if b[p] in ETIQUETAS and b[p + 1:p + 3] == b"\x02\x03":
             n, q = entero(b, p + 3)
-            sale[ETIQUETAS[b[p]]] = b[q:q + n].decode("utf-8", "replace")
+            t = b[q:q + n].decode("utf-8", "replace")
+            if '="' in t:  # es un pedazo del XML que sigue
+                break
+            sale[ETIQUETAS[b[p]]] = t
             p = q + n
         elif b[p] == 0:
             break
@@ -877,7 +880,7 @@ def armar(b):
         libro = libros.setdefault(l, {"nombre": l, "etiqueta": e.get("titulo", ""), "hojas": {}})
         hoja = libro["hojas"].setdefault(h, {"nombre": hojas.get((l, par.get((l, h)))) or e.get("hoja", ""), "columnas": []})
         hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": f[3][0] if f and f[3][0] in (2, 3, 4, 5) else 9, "formato": 0, "hoja": h - 1,
-                                 "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), lugares.get((l, h), par.get((l, h), h)), c), ""), "datos": v})
+                                 "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), lugares.get((l, h), par.get((l, h))), c), ""), "datos": v})
     if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
         avisos.append(f"{n} celdas tenían una fórmula sin su resultado, se calcularon aquí")
     sitio = {(l["nombre"], h): i for l in libros.values() for i, h in enumerate(l["hojas"], 1)}

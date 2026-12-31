@@ -757,6 +757,11 @@ def dibujar(g, dir_, columnas, completa=False):
                     if tiene_color(cu["color"]):
                         de[-1]["tinte"] = color(cu["color"], k - 1)
                     continue
+            if y and not x and not cu["x"]:  # sin columna X, Origin cuenta los renglones
+                x = {"nombre": "", "largo": "", "unidad": "", "largo_crudo": "", "unidad_cruda": "", "comentario": "", "valor": 0, "datos": [float(i) for i in range(1, len(y["datos"]) + 1)]}
+                a, b = capa["x"]["min"], capa["x"]["max"]
+                if None not in (a, b) and len(x["datos"]) > 3 and sum(min(a, b) <= v <= max(a, b) for v in x["datos"]) < len(x["datos"]) / 2:
+                    avisos.append(f"la curva {k} no tiene columna X y aquí va por número de renglón, en Origin parece llevar otro inicio y otro paso")
             como = capa.get("caja")
             if t == CAJA and y and como and como["caja"] == 2 and como["bigotes"] in (2, 4, 6, 11):
                 if any(map(es_num, y["datos"])):
