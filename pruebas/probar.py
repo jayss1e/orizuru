@@ -91,6 +91,20 @@ class Pruebas(unittest.TestCase):
     def test_categorias(self):
         self.assertEqual(motor.posiciones(["a", "b"], [5, 6], {"min": .5, "max": 2.5})[0], [1, 2])
 
+    def test_fechas(self):
+        """2444239 y 2461771 son los límites de un eje que Origin muestra de 1980 a 2028."""
+        f = motor.fechar([2444239.0, None, 2461771.0], 3)
+        self.assertEqual([str(x) for x in f], ["1980-01-01", "None", "2028-01-01"])
+        self.assertEqual((f[0], f[0].excel), (2444239.0, 29221.0))
+        self.assertEqual(str(motor.fechar([2444239.0, 2444239.75], 3)[1]), "1980-01-01 18:00:00")
+        self.assertEqual([str(x) for x in motor.fechar([0.5, 1.25], 2)], ["12:00:00", "30:00:00"])
+        self.assertEqual(str(motor.fechar([0, 0.1 / 86400], 2)[1]), "00:00:00.100")
+        self.assertEqual(motor.fechar([1.0, 2.0], 3), [1.0, 2.0])  # no parecen fechas, se quedan como están
+        self.assertEqual(motor.marcas_fecha(2444239, 2461771, 3)[0], (2444239, "1980"))
+        motor.escribir_xlsx(self.tmp / "f.xlsx", [("x", [], [f])])
+        with zipfile.ZipFile(self.tmp / "f.xlsx") as z:
+            self.assertIn(b'<c r="A1" s="2"><v>29221.0</v></c>', z.read("xl/worksheets/sheet1.xml"))
+
     def test_celdas_con_formula(self):
         cols = [{"nombre": "A", "datos": [2.0, "=A1^2", "=A4", "=A3", "=sin(A1)"]}, {"nombre": "B", "datos": ["=-A2/(1+$A$1*0.5)", "=A9", "=1/0"]}]
         self.assertEqual(motor.leer_opju.calcular(cols), 2)

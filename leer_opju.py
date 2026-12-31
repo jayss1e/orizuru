@@ -249,7 +249,7 @@ def ceros(b, p, tope):
 
 
 def ficha(b, p):
-    """(tipo, letra, posición) si ahí empieza la ficha de una columna."""
+    """(tipo, letra, filas, clase de valor, posición) si ahí empieza la ficha de una columna."""
     try:
         r, q = ceros(b, p, 503)
     except IndexError:
@@ -257,7 +257,7 @@ def ficha(b, p):
     n = r[18:30].split(b"\0")[0]
     if len(r) < 300 or r[0] != 0x10 or r[17] > 8 or not re.fullmatch(rb"[A-Za-z][A-Za-z0-9]*", n):
         return None
-    return r[17], n.decode(), int.from_bytes(r[11:15], "little"), q
+    return r[17], n.decode(), int.from_bytes(r[11:15], "little"), (r[0x1E] & 15, r[0x1F]), q
 
 
 HOJA = re.compile(rb"\x0a\x00\x10\x01\x09_SEPD")
@@ -305,7 +305,7 @@ def fichas(b, libros):
         vistas, js = set(), 0
         if any(k[0] == l for k in cols):
             continue
-        for k, (p, tipo, c, largo, q) in enumerate(ms):
+        for k, (p, tipo, c, largo, clase, q) in enumerate(ms):
             while js < len(sep) and sep[js] < p:
                 num, js, vistas = num + 1, js + 1, set()
                 e = sep[js - 1]
@@ -317,7 +317,7 @@ def fichas(b, libros):
                 num, vistas = num + 1, set()
             vistas.add(c)
             z = min(ms[k + 1][0] if k + 1 < len(ms) else fin, q + 3000, next((s for s in sep if s > p), fin))
-            cols[l, num, c] = (tipo, rotulo(b, q, z), largo)
+            cols[l, num, c] = (tipo, rotulo(b, q, z), largo, clase)
     return cols, hojas
 
 
@@ -539,6 +539,28 @@ def numeros(b, p, orden):
     return por, equis
 
 
+def formulas(b, p):
+    """{(libro en minúsculas, hoja, columna): fórmula}. Va en un rótulo que se llama como su columna."""
+    libro, hoja, sale, hay = "", 0, {}, set()
+    for que, r, fin in bloques(b, p):
+        if que == "ventana":
+            libro, hoja = cadena(r, 2, 25).lower(), 0
+        elif que == "capa":
+            hoja += 1
+        elif que == "columna":
+            hay.add((libro, hoja, cadena(r, 18, 12)))
+        elif que == "rotulo":
+            q = fin + (b[fin:fin + 1] == b"\0")
+            if b[q:q + 1] == b"\x80":
+                t = (bloque(b, q) or (b"", 0))[0]
+            else:  # 00, su largo en cuatro bytes, 0A y el texto
+                n = int.from_bytes(b[q + 1:q + 5], "little")
+                t = b[q + 6:q + 6 + n] if b[q:q + 1] == b"\0" and b[q + 5:q + 6] == b"\n" and n < 1 << 16 else b""
+            if t := cadena(t).strip():
+                sale[libro, hoja, cadena(r, 0x46, 41)] = t
+    return {k: t for k, t in sale.items() if k in hay}
+
+
 ETIQUETAS = {0xA6: "largo", 0xA8: "unidad", 0xAA: "comentario", 0xB0: "columna", 0xC8: "libro", 0xCA: "titulo", 0xCC: "hoja"}
 TIPOS = {3: 0, 0: 1, 5: 2, 6: 3, 2: 4, 4: 5}  # los mismos números que da leer_opj
 
@@ -632,6 +654,7 @@ def armar(b):
     if not datos:
         raise NoEntendido("no se encontró ninguna columna que se pueda leer")
     cols, hojas = fichas(b, {k[0] for k in datos})
+    cuentas = formulas(b, tras)
     par, libros, avisos = emparejar(datos, cols), {}, []
     lugar = {k: i for i, k in enumerate(cols)}  # las columnas van como se ven en la hoja
     for k in sorted(datos, key=lambda k: (k[:2], lugar.get((k[0], par.get(k[:2]), k[2]), 0))):
@@ -647,8 +670,8 @@ def armar(b):
             largo, unidad, com = (f[1].split("\r\n", 2) + ["", ""])[:3]
         libro = libros.setdefault(l, {"nombre": l, "etiqueta": e.get("titulo", ""), "hojas": {}})
         hoja = libro["hojas"].setdefault(h, {"nombre": hojas.get((l, par.get((l, h)))) or e.get("hoja", ""), "columnas": []})
-        hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": 9, "formato": 0, "hoja": h - 1,
-                                 "largo": largo, "unidad": unidad, "comentario": com, "formula": "", "datos": v})
+        hoja["columnas"].append({"nombre": c, "dataset": f"{l}_{c}", "tipo": TIPOS.get(f[0], 6) if f else 1, "valor": f[3][0] if f and f[3][0] in (2, 3, 4, 5) else 9, "formato": 0, "hoja": h - 1,
+                                 "largo": largo, "unidad": unidad, "comentario": com, "formula": cuentas.get((l.lower(), par.get((l, h), h), c), ""), "datos": v})
     if n := sum(calcular(h["columnas"]) for l in libros.values() for h in l["hojas"].values()):
         avisos.append(f"{n} celdas tenían una fórmula sin su resultado, se calcularon aquí")
     sitio = {(l["nombre"], h): i for l in libros.values() for i, h in enumerate(l["hojas"], 1)}

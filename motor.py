@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Convierte proyectos de Origin (.opj y .opju) a Excel, CSV, JSON y gráficas en PDF, PNG, SVG o PGFPlots."""
-import argparse, csv, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import argparse, csv, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice, zip_longest
 from pathlib import Path
@@ -177,6 +177,68 @@ def seguro(s):
 
 
 # ---------- salidas ----------
+CERO = 2440587  # el 1 de enero de 1970 a las 00:00 en la cuenta de Origin, que es el día juliano pero empezando a medianoche
+
+
+class Fecha(float):
+    """Una fecha u hora de Origin: vale su número y se escribe como texto."""
+    def __new__(cls, v, texto, excel, estilo):
+        f = super().__new__(cls, v)
+        f.texto, f.excel, f.estilo = texto, excel, estilo
+        return f
+
+    def __repr__(self):
+        return self.texto
+    __str__ = __repr__
+
+
+def fechar(datos, valor):
+    """Los datos de una columna de horas (valor 2) o fechas (valor 3), con cada número vuelto Fecha."""
+    nums = [v for v in datos if es_num(v)]
+    con_fecha = [v > 1e6 for v in nums]
+    if valor not in (2, 3) or not nums or not (all(con_fecha) if valor == 3 or any(con_fecha) else True) or not all(-1e5 < v < 5.3e6 for v in nums):
+        return datos
+    seg = [v % 1 * 86400 for v in nums]
+    fino = any(abs(s - round(s)) > 2e-3 for s in seg)
+    solo_dia = valor == 3 and all(v == int(v) for v in nums)
+
+    def una(v):
+        ms = round(v * 86400000) if v < 1e6 else round((v - CERO) * 86400000)
+        dias, resto = divmod(abs(ms) if v < 1e6 else ms, 86400000)
+        s, mil = divmod(resto, 1000)
+        cola = f":{s // 60 % 60:02d}:{s % 60:02d}" + (f".{mil:03d}" if fino else "")
+        if v < 1e6:  # hora o duración, puede pasar de 24
+            return Fecha(v, f"{'-' if ms < 0 else ''}{dias * 24 + s // 3600:02d}{cola}", v if v >= 0 else None, 5 if fino else 4)
+        try:
+            dia = (datetime.date(1970, 1, 1) + datetime.timedelta(dias)).isoformat()
+        except OverflowError:
+            return v
+        serie = v - CERO + 25569
+        return Fecha(v, dia if solo_dia else f"{dia} {s // 3600:02d}{cola}", serie if serie >= 61 else None, 2 if solo_dia else 3)  # Excel cuenta mal antes de marzo de 1900
+    return [una(v) if es_num(v) else v for v in datos]
+
+
+def marcas_fecha(a, b, valor):
+    """[(número, rótulo)] para un eje de fechas u horas que va de a a b."""
+    a, b = min(a, b), max(a, b)
+    if valor == 3 and b - a > 60:
+        f = lambda v: datetime.date(1970, 1, 1) + datetime.timedelta(v - CERO)
+        meses = next((m for m in (1, 2, 3, 6, 12, 24, 60, 120, 240, 600, 1200) if (b - a) / 30.4 / m <= 8), 6000)
+        y, sal = f(a).year // max(1, meses // 12) * max(1, meses // 12), []
+        for k in range(0, 12 * (f(b).year - y + 1), meses):
+            d = datetime.date(max(1, y + k // 12), k % 12 + 1, 1)
+            v = (d - datetime.date(1970, 1, 1)).days + CERO
+            if a <= v <= b:
+                sal.append((v, str(d.year) if meses >= 12 else d.isoformat()[:7]))
+        return sal
+    paso = next((p for p in (1 / 86400, 2 / 86400, 5 / 86400, 10 / 86400, 30 / 86400, 1 / 1440, 2 / 1440, 5 / 1440, 10 / 1440, 30 / 1440, 1 / 24, 2 / 24, 3 / 24, 6 / 24, .5, 1, 2, 5, 7, 10, 20, 50, 100) if (b - a) / p <= 7), (b - a) / 5 or 1)
+    nums = [k * paso for k in range(math.ceil(a / paso - 1e-6), math.floor(b / paso + 1e-6) + 1)]
+    rot = [str(v) for v in fechar(nums, valor)]
+    if all(r.endswith(":00") for r in rot):
+        rot = [r[:-3] for r in rot]
+    return list(zip(nums, rot))
+
+
 def escribir_texto(ruta, encabezado, cols, sep, coma):
     def v(x):
         if x is None:
@@ -221,6 +283,10 @@ def escribir_xlsx(ruta, hojas):
     def celda(ref, v, est=""):
         if v is None or v == "":
             return ""
+        if isinstance(v, Fecha):
+            if v.excel is not None:
+                return f'<c r="{ref}" s="{v.estilo}"><v>{v.excel!r}</v></c>'
+            v = v.texto
         if isinstance(v, (int, float)):
             return f'<c r="{ref}"{est}><v>{v!r}</v></c>'
         v = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", v)
@@ -243,7 +309,7 @@ def escribir_xlsx(ruta, hojas):
         z.writestr("_rels/.rels", X + f'<Relationships xmlns="{PK}/relationships"><Relationship Id="rId1" Type="{R}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         z.writestr("xl/workbook.xml", X + f'<workbook xmlns="{M}" xmlns:r="{R}"><sheets>' + "".join(f'<sheet name="{escape(n, {chr(34): "&quot;"})}" sheetId="{i+1}" r:id="rId{i+1}"/>' for i, n in enumerate(nombres)) + "</sheets></workbook>")
         z.writestr("xl/_rels/workbook.xml.rels", X + f'<Relationships xmlns="{PK}/relationships">' + "".join(f'<Relationship Id="rId{i+1}" Type="{R}/worksheet" Target="worksheets/sheet{i+1}.xml"/>' for i in range(len(hojas))) + f'<Relationship Id="rId{len(hojas)+1}" Type="{R}/styles" Target="styles.xml"/></Relationships>')
-        z.writestr("xl/styles.xml", X + f'<styleSheet xmlns="{M}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf fontId="0"/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>')
+        z.writestr("xl/styles.xml", X + f'<styleSheet xmlns="{M}"><numFmts count="4"><numFmt numFmtId="164" formatCode="yyyy\-mm\-dd"/><numFmt numFmtId="165" formatCode="yyyy\-mm\-dd\ hh:mm:ss"/><numFmt numFmtId="166" formatCode="[h]:mm:ss"/><numFmt numFmtId="167" formatCode="[h]:mm:ss.000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf fontId="0"/><xf fontId="1" applyFont="1"/>' + "".join(f'<xf numFmtId="{n}" fontId="0" applyNumberFormat="1"/>' for n in (164, 165, 166, 167)) + f'</cellXfs></styleSheet>')
         for i, (_, enc, cols) in enumerate(hojas):
             h, letras = len(enc), [letra(c) for c in range(len(cols))]
             fijo = f'<sheetViews><sheetView workbookViewId="0"><pane ySplit="{h}" topLeftCell="A{h+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="{max(len(cols), 1)}" width="20" customWidth="1"/></cols>' if h else ""
@@ -538,6 +604,12 @@ def dibujar(g, dir_, columnas, completa=False):
             continue
         prim = next(iter(mias.values()))
         girada = prim["t"] in (BARRA, BARRAS)  # en las barras horizontales Origin intercambia los ejes
+        eje_x, base, marcas = capa["x"], 0, None
+        if prim["x"] and prim["x"]["valor"] in (2, 3) and not eje_x["escala"] and None not in (eje_x["min"], eje_x["max"]) and eje_x["min"] != eje_x["max"] \
+                and all(-1e5 < eje_x[q] < 5.3e6 and (eje_x[q] > 1e6 or prim["x"]["valor"] == 2) for q in ("min", "max")):
+            marcas = marcas_fecha(eje_x["min"], eje_x["max"], prim["x"]["valor"])
+            base = math.floor(min(eje_x["min"], eje_x["max"]))  # LaTeX pierde precisión con números de millones
+            capa = {**capa, "x": {**eje_x, "min": eje_x["min"] - base, "max": eje_x["max"] - base}}
         # 2) datos y curvas
         plots, barras, rotulos, suma = [], [k for k, c in mias.items() if c["t"] in (COLUMNA, BARRA)], None, {}
         for k, c in mias.items():
@@ -549,7 +621,9 @@ def dibujar(g, dir_, columnas, completa=False):
                 pares, w = histograma(y, capa)
                 est = f"ybar, bar width={w!r}, {est}"
             else:
-                lugar, letreros = posiciones(c["x"]["datos"], y, capa["x"])
+                lugar, letreros = posiciones(c["x"]["datos"], y, eje_x)
+                if base:
+                    lugar = [v - base if es_num(v) else v for v in lugar]
                 rotulos = rotulos or letreros
                 pares = list(zip(lugar, y))
                 if c["error"]:
@@ -624,6 +698,8 @@ def dibujar(g, dir_, columnas, completa=False):
             if e == "x" and rotulos:
                 lista = ", ".join(f"{{{texto(v, True)}}}" for v in rotulos)
                 ops.append(f"{dest}tick={{1,...,{len(rotulos)}}}, {dest}ticklabels={{{lista}}}")
+            elif e == "x" and marcas:
+                ops.append(f"{dest}tick={{{','.join(f'{v - base:.9g}' for v, _ in marcas)}}}, {dest}ticklabels={{{','.join(r for _, r in marcas)}}}")
             elif a["paso"] and not a["escala"] and None not in (a["min"], a["max"]) and 1 < abs((a["max"] - a["min"]) / a["paso"]) < 16:
                 ops.append(f"{dest}tick distance={abs(a['paso'])!r}")
             if not a["escala"] and None not in (a["min"], a["max"]) and (grande := max(abs(a["min"]), abs(a["max"]))):
@@ -635,7 +711,7 @@ def dibujar(g, dir_, columnas, completa=False):
                 factor = float(a["factor"] or 0)
             except ValueError:
                 factor = 0
-            if factor not in (0, 1) and not a["escala"] and not (e == "x" and rotulos):
+            if factor not in (0, 1) and not a["escala"] and not (e == "x" and (rotulos or marcas)):
                 ops.append(f"{dest}ticklabel={{\\pgfkeys{{/pgf/fpu=true}}\\pgfmathparse{{\\tick*{1 / factor:.10g}}}\\pgfmathprintnumber[precision=2]{{\\pgfmathresult}}}}")
             if not a["etiquetas"][encima and e == "y"]:
                 ops.append(f"{dest}ticklabels={{}}" + (f", {dest}tick=\\empty" if encima else ""))
@@ -899,7 +975,14 @@ def tabla_final(t):
     enc = [[c["nombre"] for c in cols], [c["largo"] for c in cols], [c["unidad"] for c in cols], [c["formula"] for c in cols]]
     tit = [titulo(c) for c in cols]
     tit = [f"{n} [{c['nombre']}]" if tit.count(n) > 1 else n for n, c in zip(tit, cols)]
-    return enc, [c["datos"] for c in cols], tit
+    return enc, [fechar(c["datos"], c["valor"]) for c in cols], tit
+
+
+def con_fechas(d):
+    """El proyecto con las fechas y horas como texto, para el JSON."""
+    def col(c):
+        return {**c, "datos": [v.texto if isinstance(v, Fecha) else v for v in fechar(c["datos"], c["valor"])]} if c["valor"] in (2, 3) else c
+    return {**d, "libros": [{**b, "hojas": [{**h, "columnas": [col(c) for c in h["columnas"]]} for h in b["hojas"]]} for b in d["libros"]]}
 
 
 def texto_notas(d):
@@ -922,8 +1005,8 @@ def exportar(d, tablas, graficas, columnas, base, nombre, formatos, coma=False, 
             nom, k = f"{seguro(t['nombre'])}_{k}", k + 1
         usados.add(nom.lower())
         enc, datos, tit = tabla_final(t)
-        if any(c["valor"] in (2, 3, 4, 5) for c in t["cols"] or []):
-            avisar(f"  aviso: {t['nombre']} tiene fechas u horas, salen como el número interno de Origin")
+        if any(c["valor"] in (2, 3) and any(es_num(v) and not isinstance(v, Fecha) for v in x) for c, x in zip(t["cols"] or [], datos)):
+            avisar(f"  aviso: {t['nombre']} tiene fechas u horas que no se entienden, salen como el número interno de Origin")
         hojas.append((t["nombre"], enc, datos))
         for f, sep in (("csv", ";" if coma else ","), ("tsv", "\t")):
             if f in formatos:
@@ -937,14 +1020,14 @@ def exportar(d, tablas, graficas, columnas, base, nombre, formatos, coma=False, 
             with (base / "dat" / f"{nom}.dat").open("w", encoding="utf-8") as h:
                 h.write("".join(f"# {i}: {n}\n" for i, n in enumerate(tit, 1)))
                 for fila in zip_longest(*datos):
-                    h.write(" ".join("nan" if v in (None, "") else repr(v) if es_num(v) else '"' + v.replace('"', "'") + '"' for v in fila) + "\n")
+                    h.write(" ".join("nan" if v in (None, "") else repr(v) if es_num(v) and not isinstance(v, Fecha) else '"' + str(v).replace('"', "'") + '"' for v in fila) + "\n")
     if hojas and "xlsx" in formatos:
         for n, enc, datos in hojas:
             if len(enc) + max(map(len, datos), default=0) > FILAS_EXCEL:
                 avisar(f"  aviso: {n} no cabe completa en Excel ({FILAS_EXCEL} filas), usa csv para tenerla toda")
         escribir_xlsx(base / f"{nombre}.xlsx", hojas)
     if "json" in formatos:
-        (base / f"{nombre}.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        (base / f"{nombre}.json").write_text(json.dumps(con_fechas(d), ensure_ascii=False, indent=1), encoding="utf-8")
     if tablas:
         avisar(f"  {len(tablas)} hojas: {', '.join(f for f in DE_DATOS if f in formatos) or 'ningún formato de datos elegido'}")
     if notas and (tx := texto_notas(d)):
